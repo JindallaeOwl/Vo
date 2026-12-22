@@ -8,7 +8,7 @@ export const DECK = 0.158; const R = 0.125, FZ = 0.5, BZ = -0.47, TILT = 0.157, 
 
 /* 전동 킥보드. 앞은 +Z */
 export class Scooter {
-  g = new THREE.Group(); pos = V(); yaw = 0; v = 0; side = 0; steer = 0; roll = 0; pitch = 0; tilt = new THREE.Quaternion(); col: Col; on = 0; pulse = 0; hit = 0; braking = false; kick = -1; stand = 1;
+  g = new THREE.Group(); pos = V(); yaw = 0; v = 0; side = 0; steer = 0; roll = 0; pitch = 0; tilt = new THREE.Quaternion(); col: Col; on = 0; pulse = 0; hit = 0; braking = false; kick = -1; stand = 1; /** 넘어진 쪽(왼쪽 +1), 0이면 서 있음 */ dn = 0; fallen = 0; private fv = 0;
   onTrack?: (x: number, z: number, yaw: number) => void; private bar = new THREE.Group(); private wheels: THREE.Group[] = []; private leg = new THREE.Group(); private tail = new THREE.MeshBasicMaterial({ color: '#3a1210' }); private screen = new THREE.MeshBasicMaterial({ color: '#101215' }); private light: Light; private dist = 0;
   constructor(W: World) {
     const D = '#6b6c73', K = '#2c2d32', O = '#f09a34', add = (o: THREE.Object3D, geo: THREE.BufferGeometry, t: string, mat?: THREE.Material) => { const m = new THREE.Mesh(prep(geo, t), mat ?? getMat('metal')); m.castShadow = !mat; m.receiveShadow = true; o.add(m); return m; };
@@ -35,24 +35,26 @@ export class Scooter {
     this.leg.position.set(0.075, 0.09, 0.05); g.add(this.leg); rod(this.leg, [0, 0, 0], [0.05, -0.095, -0.03], 0.008, K, 5);
     W.scene.add(g); this.col = addCol(0, 0, 0.12, 0.58, 0, -9, 0, false); W.grp = -1; this.light = W.light(V(), '#fff0d2', 9, 8, false, 0.7); W.grp = 0;
   }
-  place(x: number, z: number, yaw: number) { this.pos.set(x, groundSmooth(x, z), z); this.yaw = yaw; this.v = this.side = this.steer = 0; this.sync(0); }
+  place(x: number, z: number, yaw: number) { this.pos.set(x, groundSmooth(x, z), z); this.yaw = yaw; this.v = this.side = this.steer = this.dn = this.fallen = 0; this.sync(0); }
+  /** 옆으로 넘어지며 미끄러진다 */
+  drop(side: number) { this.dn = side; this.fallen = 0; this.fv = 0.6; this.kick = -1; }
   world(p: THREE.Vector3) { return p.applyMatrix4(this.g.matrixWorld); }
   /** 왼손(+1), 오른손(-1)이 쥐는 자리 */
   grip(s: number) { return this.bar.localToWorld(V(s * 0.185, 0.905 + UP, -0.012)); }
   update(dt: number, gas: number, turn: number, riding: boolean) {
-    this.on = damp(this.on, riding ? 1 : 0, 6, dt); this.light.want = riding ? 1 : 0; this.stand = damp(this.stand, riding ? 0 : 1, 9, dt); const max = 7, ice = onIce(this.pos.x, this.pos.z); this.braking = riding && ((gas < 0 && this.v > 0.3) || (gas > 0 && this.v < -0.2)); this.hit = 0;
+    this.on = damp(this.on, riding ? 1 : 0, 6, dt); this.light.want = riding ? 1 : 0; this.stand = damp(this.stand, riding ? 0 : 1, 9, dt); const slide = !riding && this.dn !== 0, max = 7, ice = onIce(this.pos.x, this.pos.z); this.braking = riding && ((gas < 0 && this.v > 0.3) || (gas > 0 && this.v < -0.2)); this.hit = 0;
     if (riding && gas > 0 && this.v < 0.5 && this.v > -0.1 && this.kick < 0) this.kick = 0; if (this.kick >= 0) { this.kick += dt / 0.72; if (this.kick >= 1 || !riding) this.kick = -1; }
-    if (this.braking) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), (ice ? 2.6 : 7) * dt); else if (gas && riding) { const push = this.kick >= 0 ? smooth(0.2, 0.45, this.kick) : 1; this.v += ((gas > 0 ? max : -1.1) - this.v) * (1 - Math.exp(-dt * (gas > 0 ? 0.75 : 2) * push)); } else this.v *= Math.exp(-(riding ? 0.55 : 6) * dt); if (!gas && Math.abs(this.v) < 0.06) this.v = 0;
+    if (this.braking) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), (ice ? 2.6 : 7) * dt); else if (gas && riding) { const push = this.kick >= 0 ? smooth(0.2, 0.45, this.kick) : 1; this.v += ((gas > 0 ? max : -1.1) - this.v) * (1 - Math.exp(-dt * (gas > 0 ? 0.75 : 2) * push)); } else if (slide) { this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), (ice ? 1.5 : 4.2) * dt); this.yaw += this.dn * this.v * 0.22 * dt; } else this.v *= Math.exp(-(riding ? 0.55 : 6) * dt); if (!gas && Math.abs(this.v) < 0.06) this.v = 0;
     const f = clamp(Math.abs(this.v) / max); this.steer = damp(this.steer, turn * lerp(0.6, 0.17, Math.sqrt(f)), turn ? 6 : 8, dt); const rate = (this.v * Math.tan(this.steer)) / 0.97; this.yaw += rate * dt;
     this.side += -rate * this.v * (ice ? 0.7 : 0.16) * dt; this.side = clamp(this.side * Math.exp(-(ice ? 1.3 : 6) * dt), -2, 2);
-    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), vx = s * this.v + c * this.side, vz = c * this.v - s * this.side; if (riding) { this.pos.x += vx * dt; this.pos.z += vz * dt; }
-    if (riding) for (const o of [0.42, -0.35]) { const p = { x: this.pos.x + s * o, z: this.pos.z + c * o }, x0 = p.x, z0 = p.z; if (push(p, 0.24, this.col) > 1e-4) { const dx = p.x - x0, dz = p.z - z0, l = Math.hypot(dx, dz); this.pos.x += dx; this.pos.z += dz; this.yaw += clamp((dx * c - dz * s) * o * 0.9, -0.06, 0.06); const into = l > 1e-6 ? -(vx * dx + vz * dz) / l : 0; if (into > 0.15) { this.hit = Math.max(this.hit, into); this.v *= Math.exp(-into * 0.4); this.side *= 0.4; } } }
-    this.roll = damp(this.roll, riding ? clamp(-rate * this.v * 0.075, -0.3, 0.3) : -0.11 * this.stand, 7, dt); this.dist += Math.hypot(vx, vz) * dt; if (riding && this.dist > 0.3) { this.dist = 0; this.onTrack?.(this.pos.x + s * BZ, this.pos.z + c * BZ, Math.atan2(vx, vz)); }
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), vx = s * this.v + c * this.side, vz = c * this.v - s * this.side; if (riding || slide) { this.pos.x += vx * dt; this.pos.z += vz * dt; }
+    if (riding || (slide && this.v)) for (const o of [0.42, -0.35]) { const p = { x: this.pos.x + s * o, z: this.pos.z + c * o }, x0 = p.x, z0 = p.z; if (push(p, 0.24, this.col) > 1e-4) { const dx = p.x - x0, dz = p.z - z0, l = Math.hypot(dx, dz); this.pos.x += dx; this.pos.z += dz; this.yaw += clamp((dx * c - dz * s) * o * 0.9, -0.06, 0.06); const into = l > 1e-6 ? -(vx * dx + vz * dz) / l : 0; if (into > 0.15) { this.hit = Math.max(this.hit, into); this.v *= Math.exp(-into * 0.4); this.side *= 0.4; } } }
+    this.roll = damp(this.roll, riding ? clamp(-rate * this.v * 0.075, -0.3, 0.3) : -0.11 * this.stand, 7, dt); if (slide && this.fv) { this.fv += 11 * (0.12 + this.fallen) * dt; this.fallen += this.fv * dt; if (this.fallen >= 1) { this.fallen = 1; this.fv = 0; this.hit = 2; } } if (this.dn) this.roll = lerp(-0.11, -this.dn * 1.41, this.fallen); this.dist += Math.hypot(vx, vz) * dt; if (riding && this.dist > 0.3) { this.dist = 0; this.onTrack?.(this.pos.x + s * BZ, this.pos.z + c * BZ, Math.atan2(vx, vz)); }
     for (const w of this.wheels) w.rotation.x += (this.v / R) * dt; this.sync(dt);
   }
   private sync(dt: number) {
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw), a = groundSmooth(this.pos.x + s * FZ, this.pos.z + c * FZ), b = groundSmooth(this.pos.x + s * BZ, this.pos.z + c * BZ), y = lerp(b, a, -BZ / (FZ - BZ)), p = -Math.atan((a - b) / (FZ - BZ));
-    this.pos.y = dt ? damp(this.pos.y, y, 22, dt) : y; this.pitch = dt ? damp(this.pitch, p, 14, dt) : p; const q = new THREE.Quaternion().setFromAxisAngle(Y, this.yaw), loc = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, 0, this.roll)); this.tilt.copy(q).multiply(loc).multiply(q.clone().invert()); this.g.position.copy(this.pos); this.g.quaternion.copy(q).multiply(loc); this.bar.rotation.y = this.steer * 0.65; this.leg.rotation.x = (1 - this.stand) * 1.45; this.g.updateMatrixWorld(true);
+    this.pos.y = dt ? damp(this.pos.y, y, 22, dt) : y; this.pitch = dt ? damp(this.pitch, p, 14, dt) : p; const q = new THREE.Quaternion().setFromAxisAngle(Y, this.yaw), loc = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, 0, this.roll)); this.tilt.copy(q).multiply(loc).multiply(q.clone().invert()); this.g.position.copy(this.pos); this.g.position.y += 0.09 * this.fallen; this.g.quaternion.copy(q).multiply(loc); this.bar.rotation.y = this.steer * 0.65; this.leg.rotation.x = (1 - this.stand) * 1.45; this.g.updateMatrixWorld(true);
     Object.assign(this.col, { x: this.pos.x, z: this.pos.z, c, s }); const t = Math.max(this.braking ? 1 : 0.4 * this.on, this.pulse * 0.8); this.tail.color.setRGB(0.05 + t * 2, 0.012 + t * 0.12, 0.01 + t * 0.08); const k = Math.max(this.on, this.pulse * 0.6); this.screen.color.setRGB(0.02 + k * 0.7, 0.025 + k * 0.95, 0.03 + k * 1.1); this.light.pos.copy(this.world(V(0, 0.75, 1.9))); this.light.glow!.position.copy(this.bar.localToWorld(V(0, 0.8 + UP, 0.07)));
   }
 }

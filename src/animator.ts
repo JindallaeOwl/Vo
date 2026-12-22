@@ -23,7 +23,7 @@ const swingZ = (s: number, m: number) => s * s * (3 - 2 * s) + m * s * (1 - s) *
 
 export interface HandGoal { pos: THREE.Vector3; w: number }
 export interface Pose { // 상호작용, 운전용 덮어쓰기
-  handL?: HandGoal; handR?: HandGoal; footL?: HandGoal; footR?: HandGoal; look?: { pos: THREE.Vector3; w: number }; sit?: number; /** 킥보드 위에 선 정도 */ ride?: number; pitch?: number; crouch?: number;
+  handL?: HandGoal; handR?: HandGoal; footL?: HandGoal; footR?: HandGoal; look?: { pos: THREE.Vector3; w: number }; sit?: number; /** 킥보드 위에 선 정도 */ ride?: number; /** 구르는 중: 골반을 땅에 맞추지 않는다 */ tumble?: boolean; /** 몸이 기울어도 발바닥은 수평 */ flat?: number; nod?: number; pitch?: number; crouch?: number;
 }
 export interface AnimInput { pos: THREE.Vector3; yaw: number; speed: number; ground: (x: number, z: number) => number; up?: THREE.Quaternion; pose?: Pose; idleGestures?: boolean }
 
@@ -189,18 +189,18 @@ export class Animator {
       const piv = f.pitch < 0 ? DIM.ball : DIM.heel, fy = q().setFromAxisAngle(Y, f.yaw), a = new THREE.Vector3(0, DIM.ankle, -piv).applyAxisAngle(X, -f.pitch); a.z += piv; a.applyQuaternion(fy).add(f.base);
       const o = f.s > 0 ? pose.footL : pose.footR; if (o) a.lerp(t3.copy(o.pos), o.w); return a;
     });
-    if (sit < 0.5) {
+    if (sit < 0.5 && !pose.tumble) {
       let need = 0; const L = (DIM.thigh + DIM.shin) * 0.992;
       this.feet.forEach((f, k) => { const h = b[`thigh${f.n}`].getWorldPosition(t1), dx = Math.hypot(ank[k].x - h.x, ank[k].z - h.z), max = ank[k].y + Math.sqrt(Math.max(0.05, L * L - dx * dx)); need = Math.min(need, (max - h.y) * (f.contact ? 1 : 1 - r * g)); }); // 뛸 때 공중의 발은 골반을 끌어내리지 않는다
       const drop = Math.max(this.pelvis.step(clamp(need, lerp(-0.3, -0.12, r * g), 0), dt), -0.32) * (1 - sit * 2); b.hips.position.y += Math.min(0, drop); root.updateMatrixWorld(true);
     }
     // ── 다리
     this.feet.forEach((f, k) => {
-      const fwd = t3.set(Math.sin(lerp(i.yaw, f.yaw, 0) + f.s * 0.1), 0, Math.cos(i.yaw + f.s * 0.1)).clone(); if (i.up) fwd.applyQuaternion(i.up); if (sit) fwd.addScaledVector(Y, sit * 1.2).normalize();
+      const fwd = t3.set(Math.sin(lerp(i.yaw, f.yaw, 0) + f.s * 0.1), 0, Math.cos(i.yaw + f.s * 0.1)).clone(); if (i.up) fwd.applyQuaternion(pose.flat ? q1.copy(i.up).slerp(q2.identity(), pose.flat) : i.up); if (pose.flat) fwd.addScaledVector(Y, pose.flat * 0.5).normalize(); if (sit) fwd.addScaledVector(Y, sit * 1.2).normalize();
       ik2(b[`thigh${f.n}`], b[`shin${f.n}`], DIM.thigh, DIM.shin, ank[k], fwd, 1);
       const foot = b[`foot${f.n}`], sl = sit > 0 || ride ? 0 : (i.ground(f.base.x + Math.sin(f.yaw) * 0.12, f.base.z + Math.cos(f.yaw) * 0.12) - i.ground(f.base.x - Math.sin(f.yaw) * 0.08, f.base.z - Math.cos(f.yaw) * 0.08)) / 0.2;
-      const slope = Math.abs(sl) > 0.45 ? 0 : Math.atan(sl) * f.contact, fw = lerp(1, 0, 0), yaw = sit > 0 ? lerp(f.yaw, i.yaw + f.s * 0.1, sit) : ride ? f.yaw + angDiff(f.yaw, i.yaw + (f.s > 0 ? 0.06 : -0.5)) * ride : f.yaw;
-      const want = q().setFromAxisAngle(Y, yaw).multiply(q2.setFromAxisAngle(X, -(f.pitch * fw + slope) * (1 - sit) - 0.45 * sit)); if (i.up) want.premultiply(i.up);
+      const slope = Math.abs(sl) > 0.45 ? 0 : Math.atan(sl) * f.contact, fw = lerp(1, 0, 0), yaw = sit > 0 ? lerp(f.yaw, i.yaw + f.s * 0.1, sit) : pose.tumble ? i.yaw + f.s * 0.14 : ride ? f.yaw + angDiff(f.yaw, i.yaw + (f.s > 0 ? 0.06 : -0.5)) * ride : f.yaw;
+      const want = q().setFromAxisAngle(Y, yaw).multiply(q2.setFromAxisAngle(X, -(f.pitch * fw + slope) * (1 - sit) - 0.45 * sit)); if (i.up) want.premultiply(pose.flat ? q1.copy(i.up).slerp(q2.identity(), pose.flat) : i.up);
       foot.quaternion.copy(b[`shin${f.n}`].getWorldQuaternion(q()).invert().multiply(want));
       b[`toe${f.n}`].quaternion.setFromAxisAngle(X, (f.toe = damp(f.toe, f.pitch < 0 ? f.pitch * (f.contact ? 0.92 : lerp(0.35, 0.16, r)) : 0, 28, dt)) * (1 - sit));
     });
@@ -212,7 +212,7 @@ export class Animator {
     b.chest.quaternion.setFromEuler(eul.set(leanP * 0.2 + follow * 0.65 + 0.04 - br + g * 0.02 * c2(0.16) + blow * 0.08 + (pose.pitch ?? 0), cy + lookS * 0.22, -g * mix('hipRoll') * 0.55 * c1(0.28) + roll * 0.25 - shift * 0.012, 'YXZ'));
     b.neck.quaternion.identity(); b.head.quaternion.identity(); root.updateMatrixWorld(true);
     // 머리는 시선을 안정시키고, 도는 방향을 먼저 본다
-    let hy = clamp(yr * 0.06, -0.4, 0.4) + lookS * 0.75, hp = 0.02 + blow * 0.3 + strap * 0.12;
+    let hy = clamp(yr * 0.06, -0.4, 0.4) + lookS * 0.75, hp = 0.02 + blow * 0.3 + strap * 0.12 + (pose.nod ?? 0);
     if (pose.look && pose.look.w > 0) {
       const d = t1.copy(pose.look.pos).sub(b.head.getWorldPosition(t2)); if (i.up) d.applyQuaternion(q1.copy(i.up).invert());
       hy = lerp(hy, clamp(angDiff(i.yaw, Math.atan2(d.x, d.z)), -1.1, 1.1), pose.look.w); hp = lerp(hp, clamp(-Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.5, 0.6), pose.look.w);

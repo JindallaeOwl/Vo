@@ -6,6 +6,7 @@ import { createGirl } from './girl';
 import { Psx } from './psx';
 import { DECK, Scooter } from './scooter';
 import { SEAT, STAND, Truck } from './truck';
+import { Tumble } from './tumble';
 import { LAKE, LAMP, World, inTunnel, Lamp, addCol, camHit, ground, groundSmooth, isSnow, laneX, push } from './world';
 import { angDiff, clamp, damp, dampAng, ease, lerp, smooth } from './util';
 
@@ -97,9 +98,25 @@ export function startGame(canvas: HTMLCanvasElement) {
     const h = smooth(0.02, 0.24, k), acc = sco.braking ? -0.05 : 0.04 * clamp(sco.v / 5), look = sco.world(V(sco.steer * 5, 1.1, 6));
     return { pos: P.pos, yaw: P.yaw, speed: 0, ground, up: new THREE.Quaternion().slerp(sco.tilt, m), pose: { ride: Math.max(0.001, m), footL: foot('L'), footR: foot('R'), handL: { pos: sco.grip(1), w: h }, handR: { pos: sco.grip(-1), w: h }, crouch: 0.05 * m + (sco.kick >= 0 ? 0.03 : 0), pitch: 0.17 * h + acc, look: { pos: look, w: 0.8 * h } } };
   };
-  const mount = () => { flags.clear(); const l = sco.g.worldToLocal(P.pos.clone()), sd = l.x >= 0 ? 1 : -1; approach(() => sco.world(V(sd * 0.42, 0, 0)), () => sco.yaw, () => { mode = 'act'; const s0 = { L: anim.bone('footL').getWorldPosition(V()), R: anim.bone('footR').getWorldPosition(V()) }; act = { t: 0, dur: 1.15, end: () => { mode = 'ride'; idleMouse = 9; }, run: t => { if (t > 0.35) once('k', () => snd.latch()); return ridePose(clamp(t / 1.15), sd, s0); } }; }); };
+  /** 넘어진 킥보드를 일으켜 세우고 이어서 탄다 */
+  const lift = () => { flags.clear(); const d = sco.dn, at = (x: number, z: number) => { const s = Math.sin(sco.yaw), c = Math.cos(sco.yaw); return V(sco.pos.x + c * x + s * z, 0, sco.pos.z - s * x + c * z); }, face = () => sco.yaw - (d * Math.PI) / 2; approach(() => at(d * 1.12, 0.42), face, () => {
+    mode = 'act'; act = { t: 0, dur: 1.75, end: () => { sco.dn = 0; P.speed = 0; mount(); }, run: (t, dt) => {
+      const k = smooth(0.55, 1.45, t), g = at(d * lerp(1.12, 0.46, k), lerp(0.42, 0.3, k)); sco.fallen = 1 - k; P.speed = dt > 0 ? Math.hypot(g.x - P.pos.x, g.z - P.pos.z) / dt : 0; if (P.speed > 1.6 || t < 0.55) P.speed = 0; P.pos.set(g.x, groundSmooth(g.x, g.z), g.z); P.yaw = face(); if (t > 0.5) once('g', () => snd.latch()); if (t > 1.45) once('u', () => snd.latch());
+      const b = smooth(0.05, 0.5, t) * (1 - smooth(0.05, 0.85, k)), near = sco.grip(d), mid = sco.grip(1).add(sco.grip(-1)).multiplyScalar(0.5), w = smooth(0.15, 0.5, t) * (1 - smooth(1.5, 1.75, t));
+      return inp({ handL: { pos: d > 0 ? near : mid, w }, handR: { pos: d > 0 ? mid : near, w }, crouch: 0.4 * b, pitch: 0.95 * b, look: { pos: mid, w: w * 0.8 } });
+    } };
+  }); };
+  const mount = () => { if (sco.dn) { lift(); return; } flags.clear(); const l = sco.g.worldToLocal(P.pos.clone()), sd = l.x >= 0 ? 1 : -1; approach(() => sco.world(V(sd * 0.42, 0, 0)), () => sco.yaw, () => { mode = 'act'; const s0 = { L: anim.bone('footL').getWorldPosition(V()), R: anim.bone('footR').getWorldPosition(V()) }; act = { t: 0, dur: 1.15, end: () => { mode = 'ride'; idleMouse = 9; }, run: t => { if (t > 0.35) once('k', () => snd.latch()); return ridePose(clamp(t / 1.15), sd, s0); } }; }); };
+  /** 달리는 중에 뛰어내리면 굴러떨어진다 */
+  const tumble = () => {
+    flags.clear(); const v = sco.v, room = (d: number) => { const p = sco.world(V(d, 0, 0.3)), q = { x: p.x, z: p.z }; push(q, 0.3, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = Math.abs(sco.steer) > 0.06 ? Math.sign(sco.steer) : Math.random() < 0.5 ? 1 : -1, dn = room(sd) <= room(-sd) + 0.05 ? sd : -sd, T = new Tumble(anim, sco.yaw - dn * 0.22, v, -dn, groundSmooth, p => push(p, 0.3, sco.col)); sco.drop(dn); mode = 'act'; snd.bump(1.2);
+    T.onHit = (p, s) => { snd.bump(s); if (isSnow(p.x, p.z)) for (let i = 0; i < 7; i++) fx.puff(p.clone().add(fx.jit(0.35)), V(0, 0.6, 0).add(fx.jit(1.3)), 0.7, 0.08, 0.4, 0.55, '#ffffff'); };
+    act = { t: 0, dur: 99, end: () => { mode = 'walk'; P.pos.copy(T.end); push(P.pos, 0.27, bodyCol); P.pos.y = groundSmooth(P.pos.x, P.pos.z); P.yaw = T.yaw; P.speed = 0; anim.reset(inp()); save(); }, run: (_t, dt) => {
+      const I = T.step(dt); P.pos.set(T.c.x, groundSmooth(T.c.x, T.c.z), T.c.z); P.yaw = T.yaw; P.speed = 0; if (sco.hit > 0.8) snd.bump(sco.hit); if (sco.v > 1 && isSnow(sco.pos.x, sco.pos.z) && Math.random() < dt * 30) fx.puff(sco.world(V(0, 0.4, 0)).setY(sco.pos.y + 0.05), fx.jit(0.8).add(V(0, 0.4, 0)), 0.6, 0.06, 0.32, 0.5, '#ffffff'); if (T.done) act!.dur = 0; return I;
+    } };
+  };
   const dismount = () => {
-    if (Math.abs(sco.v) > 1.8) return; flags.clear(); sco.v = sco.side = 0; sco.kick = -1; const free = (d: number) => { const p = sco.world(V(d * 0.42, 0, 0)), q = { x: p.x, z: p.z }; push(q, 0.27, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = free(1) <= free(-1) + 0.01 ? 1 : -1, s0 = feetAt(sco.world(V(sd * 0.42, 0, 0)), sco.yaw); mode = 'act';
+    if (Math.abs(sco.v) > 1.8) { tumble(); return; } flags.clear(); sco.v = sco.side = 0; sco.kick = -1; const free = (d: number) => { const p = sco.world(V(d * 0.42, 0, 0)), q = { x: p.x, z: p.z }; push(q, 0.27, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = free(1) <= free(-1) + 0.01 ? 1 : -1, s0 = feetAt(sco.world(V(sd * 0.42, 0, 0)), sco.yaw); mode = 'act';
     act = { t: 0, dur: 0.95, end: () => { mode = 'walk'; push(P.pos, 0.27, bodyCol); P.pos.y = groundSmooth(P.pos.x, P.pos.z); anim.reset(inp()); save(); }, run: t => { if (t > 0.6) once('k', () => snd.latch()); return ridePose(1 - clamp(t / 0.95), sd, s0); } };
   };
 
