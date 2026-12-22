@@ -27,7 +27,7 @@ export interface Pose { // 상호작용, 운전용 덮어쓰기
 }
 export interface AnimInput { pos: THREE.Vector3; yaw: number; speed: number; ground: (x: number, z: number) => number; up?: THREE.Quaternion; pose?: Pose; idleGestures?: boolean }
 
-interface Foot { s: number; n: 'L' | 'R'; base: THREE.Vector3; yaw: number; pitch: number; off: THREE.Vector3; stance: boolean; contact: number; from: THREE.Vector3; fromYaw: number; step: number; liftY: number; airY: number; toe: number; /** 공중에 뜬 지 얼마나 됐나 0~1 */ air: number }
+interface Foot { s: number; n: 'L' | 'R'; base: THREE.Vector3; yaw: number; pitch: number; off: THREE.Vector3; stance: boolean; contact: number; from: THREE.Vector3; fromYaw: number; step: number; liftY: number; airY: number; toe: number; /** 공중에 뜬 지 얼마나 됐나 0~1 */ air: number; /** 발을 뗀 순간의 주기. 뜬 동안에는 걸음새가 바뀌어도 진행이 건너뛰지 않는다 */ D: number; vy: number }
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 const v = () => new THREE.Vector3(), q = () => new THREE.Quaternion();
@@ -112,7 +112,7 @@ export class Animator {
   private dang: (Dangle | Loose)[]; private b: Bones;
   constructor(public girl: Girl) {
     this.b = girl.bones;
-    const f = (s: number, n: 'L' | 'R'): Foot => ({ s, n, base: v(), yaw: 0, pitch: 0, off: v(), stance: true, contact: 1, from: v(), fromYaw: 0, step: -1, liftY: 0, airY: 0, toe: 0, air: 0 });
+    const f = (s: number, n: 'L' | 'R'): Foot => ({ s, n, base: v(), yaw: 0, pitch: 0, off: v(), stance: true, contact: 1, from: v(), fromYaw: 0, step: -1, liftY: 0, airY: 0, toe: 0, air: 0, D: 0.6, vy: 0 });
     this.feet = [f(1, 'L'), f(-1, 'R')];
     const B = this.b, V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
     this.ease = (['spine', 'chest', 'neck', 'head', 'clavL', 'armL', 'foreL', 'handL', 'clavR', 'armR', 'foreR', 'handR'] as const).map(n => new Ease(B[n], 0.075));
@@ -148,11 +148,12 @@ export class Animator {
 
     for (const f of this.feet) {
       if (this.moving) {
-        const p = frac(this.phase + (f.s > 0 ? 0 : 0.5)), st = p < D, s = st ? p / D : (p - D) / (1 - D), back = front - D * stride;
-        const z = st ? front - s * D * stride : lerp(back, front, swingZ(s, -((1 - D) / D) * lerp(1, 0.62, r)));
+        const p = frac(this.phase + (f.s > 0 ? 0 : 0.5)), st = p < (!was || f.stance ? D : f.D); if (st) f.D = D; else if (!was || f.stance) f.D = Math.min(p, was ? f.D : D);
+        const fd = f.D, s = st ? p / D : (p - fd) / (1 - fd), back = front - fd * stride;
+        const z = st ? front - s * D * stride : lerp(back, front, swingZ(s, -((1 - fd) / fd) * lerp(1, 0.62, r)));
         const ideal = this.loc(i, f.s * mix('feetX'), z, t1);
         if (!was) { f.off.copy(f.base).sub(ideal); f.stance = false; f.liftY = f.base.y; f.airY = NaN; f.step = -1; if (st) f.stance = true; }
-        else if (st && !f.stance) { f.stance = true; f.liftY = i.ground(f.base.x, f.base.z); f.base.y = f.liftY; this.onStep?.({ pos: f.base.clone(), yaw: f.yaw, run: r, side: f.s }); }
+        else if (st && !f.stance) { f.stance = true; f.liftY = i.ground(f.base.x, f.base.z); this.onStep?.({ pos: f.base.clone().setY(f.liftY), yaw: f.yaw, run: r, side: f.s }); }
         else if (!st && f.stance) { f.stance = false; f.liftY = f.base.y; f.off.copy(f.base).sub(ideal); f.airY = NaN; } // 딛는 비율이 바뀌어 중간부터 뜨더라도 있던 자리에서 이어진다
         f.air = st ? 0 : s;
         const pitch = st ? lerp(K.walk.pitchSt(s), KR('pitchSt', s), r) : lerp(K.walk.pitchSw(s), KR('pitchSw', s), r);
@@ -162,12 +163,15 @@ export class Animator {
           f.base.y = damp(f.base.y, i.ground(f.base.x, f.base.z), 30, dt); f.contact = 1; { const e = angDiff(i.yaw, f.yaw), m = 0.7; if (Math.abs(e) > m) f.yaw -= (e - Math.sign(e) * m) * (1 - Math.exp(-13 * dt)); } // 몸이 많이 돌면 디딘 발도 비벼 돈다
         } else {
           const k = Math.exp(-dt * (lerp(9, 16, r) * (0.4 + 1.6 * s) + 16 * smooth(0.65, 1, s))); f.off.multiplyScalar(k); f.base.x = ideal.x + f.off.x; f.base.z = ideal.z + f.off.z;
-          const land = this.loc(i, f.s * mix('feetX'), front + (1 - s) * (1 - D) * stride, t2), gy = i.ground(land.x, land.z), climb = Math.abs(gy - f.liftY);
+          const land = this.loc(i, f.s * mix('feetX'), front + (1 - s) * (1 - fd) * stride, t2), gy = i.ground(land.x, land.z), climb = Math.abs(gy - f.liftY);
           const lift = lerp(K.walk.y(s), KR('y', s), r) * smooth(0.1, 0.7, g) + Math.sin(Math.PI * s) * climb * 0.45, want = lerp(f.liftY, gy, smooth(0.05, 0.75, s)) + lift;
           // 뛸 때는 디딜 곳이 아니라 지금 지나는 땅을 따라간다(오르막에서 무릎이 치솟지 않게). 앞뒤 한 뼘을 평균 내서 계단도 비탈처럼 넘는다
-          const here = i.ground(f.base.x, f.base.z); let near = 0; for (let j = -2; j <= 2; j++) { const o = 0.05 + j * 0.06; near += i.ground(f.base.x + Math.sin(i.yaw) * o, f.base.z + Math.cos(i.yaw) * o) / 5; }
-          const follow = lerp(f.liftY, near, smooth(0, 0.25, s)) + KR('y', s) * smooth(0.1, 0.7, g);
-          const y = Math.max(lerp(want, follow, r), here + 0.004); if (Number.isNaN(f.airY)) f.airY = f.base.y - y; f.airY *= Math.exp(-13 * dt); f.base.y = Math.max(y + f.airY, here + 0.004); f.contact = 0; f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.07) * (1 - Math.exp(-16 * dt));
+          const here = i.ground(f.base.x, f.base.z); let near = 0, lo = 1e9, hi = -1e9; for (let j = -4; j <= 4; j++) { const o = 0.03 + j * 0.036, h = i.ground(f.base.x + Math.sin(i.yaw) * o, f.base.z + Math.cos(i.yaw) * o); near += h / 9; lo = Math.min(lo, h); hi = Math.max(hi, h); }
+          near += clamp((hi - lo - 0.06) * 0.8, 0, 0.075); // 계단이면 턱 모서리 위로
+          const follow = lerp(lerp(f.liftY, near, smooth(0, 0.25, s)), gy, smooth(0.78, 1, s)) + KR('y', s) * smooth(0.1, 0.7, g);
+          const y = lerp(want, follow, r); if (Number.isNaN(f.airY)) { f.airY = f.base.y - y; f.vy = 0; } f.airY *= Math.exp(-13 * dt);
+          const vy = (Math.max(y + f.airY, here + 0.004) - f.base.y) / dt, dv = vy - f.vy, lim = 150 * dt; f.vy += clamp(dv, -lim, lim); f.base.y += f.vy * dt; if (Math.abs(dv) > lim) f.airY = f.base.y - y;
+          if (f.base.y < here - 0.03) { f.base.y = here - 0.03; f.airY = f.base.y - y; } f.contact = 0; f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.07) * (1 - Math.exp(-16 * dt));
         }
       } else if (ride) { f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.14) * (1 - Math.exp(-12 * dt)); f.pitch = damp(f.pitch, 0, 12, dt); f.toe = damp(f.toe, 0, 12, dt); f.step = -1; }
       else if (sit > 0) f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.14) * (1 - Math.exp(-12 * dt));
@@ -212,7 +216,7 @@ export class Animator {
     });
     if (sit < 0.5 && !pose.tumble) {
       let need = 0; const L = (DIM.thigh + DIM.shin) * 0.992;
-      this.feet.forEach((f, k) => { const h = b[`thigh${f.n}`].getWorldPosition(t1), dx = Math.hypot(ank[k].x - h.x, ank[k].z - h.z), max = ank[k].y + Math.sqrt(Math.max(0.05, L * L - dx * dx)); need = Math.min(need, (max - h.y) * (f.contact ? 1 : 1 - r * g * smooth(0, 0.32, f.air))); }); // 뛸 때 공중의 발은 골반을 끌어내리지 않는다
+      this.feet.forEach((f, k) => { const h = b[`thigh${f.n}`].getWorldPosition(t1), dx = Math.hypot(ank[k].x - h.x, ank[k].z - h.z), max = ank[k].y + Math.sqrt(Math.max(0.05, L * L - dx * dx)); need = Math.min(need, (max - h.y) * (f.contact ? 1 : 1 - Math.max(r, smooth(1.9, 3.1, sp)) * g * smooth(0, lerp(0.14, 0.32, r), f.air))); }); // 뛸 때 공중의 발은 골반을 끌어내리지 않는다
       const drop = Math.max(this.pelvis.step(clamp(need, lerp(-0.3, -0.12, r * g), 0), dt), -0.32) * (1 - sit * 2); b.hips.position.y += Math.min(0, drop); root.updateMatrixWorld(true);
     }
     // ── 다리
