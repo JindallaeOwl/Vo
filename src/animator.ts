@@ -9,11 +9,11 @@ export interface GaitParams { stride: number; duty: number; front: number; bob: 
 /** 테스트 화면(#studio)의 슬라이더가 바꾸는 값 */
 export const TUNE: { walk: GaitParams; run: GaitParams } = {
   walk: { stride: 1.22, duty: 0.6, front: 0.42, bob: 0.011, drop: 0.016, sway: 0.02, hipYaw: 0.12, hipRoll: 0.06, lean: 0.05, arm: 0.4, elbow: 0.32, twist: 0.13, feetX: 0.076 },
-  run: { stride: 2.4, duty: 0.31, front: 0.41, bob: 0.027, drop: 0.056, sway: 0.01, hipYaw: 0.2, hipRoll: 0.07, lean: 0.2, arm: 0.6, elbow: 1.5, twist: 0.26, feetX: 0.066 },
+  run: { stride: 2.4, duty: 0.31, front: 0.38, bob: 0.027, drop: 0.052, sway: 0.01, hipYaw: 0.2, hipRoll: 0.07, lean: 0.2, arm: 0.6, elbow: 1.5, twist: 0.26, feetX: 0.066 },
 };
 const K = {
   walk: { pitchSt: curve([0, 0.38], [0.14, 0], [0.46, 0], [0.76, -0.38], [1, -0.95]), pitchSw: curve([0, -0.95], [0.12, -0.93], [0.36, -0.5], [0.65, 0.12], [1, 0.38]), y: curve([0, 0], [0.06, 0.004], [0.32, 0.058], [0.62, 0.034], [0.84, 0.034], [0.96, 0.004], [1, 0]) },
-  run: { pitchSt: curve([0, 0.1], [0.12, 0], [0.36, 0], [0.7, -0.5], [1, -1.05]), pitchSw: curve([0, -1.05], [0.3, -0.95], [0.6, -0.12], [1, 0.1]), y: curve([0, 0], [0.06, 0.02], [0.28, 0.17], [0.48, 0.095], [0.68, 0.04], [0.88, 0.02], [0.97, 0.005], [1, 0]) },
+  run: { pitchSt: curve([0, 0.1], [0.12, 0], [0.36, 0], [0.7, -0.5], [1, -1.15]), pitchSw: curve([0, -1.15], [0.3, -0.95], [0.6, -0.12], [1, 0.1]), y: curve([0, 0], [0.06, 0.02], [0.28, 0.17], [0.48, 0.08], [0.68, 0.032], [0.88, 0.02], [0.97, 0.005], [1, 0]) },
 };
 
 /** 공중에서 발이 나가는 길. 양 끝의 속도(m)를 땅에 붙은 발과 맞춰서 떼고 디딜 때 튀지 않는다 */
@@ -141,7 +141,10 @@ export class Animator {
           const k = Math.exp(-dt * lerp(9, 16, r) * (0.4 + 1.6 * s)) * (s > 0.93 ? 0.7 : 1); f.off.multiplyScalar(k); f.base.x = ideal.x + f.off.x; f.base.z = ideal.z + f.off.z;
           const land = this.loc(i, f.s * mix('feetX'), front + (1 - s) * (1 - D) * stride, t2), gy = i.ground(land.x, land.z), climb = Math.abs(gy - f.liftY);
           const lift = lerp(K.walk.y(s), K.run.y(s), r) * smooth(0.1, 0.7, g) + Math.sin(Math.PI * s) * climb * 0.45, want = lerp(f.liftY, gy, smooth(0.05, 0.75, s)) + lift;
-          f.base.y = Math.max(want, i.ground(f.base.x, f.base.z) + 0.004); f.contact = 0; f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.07) * (1 - Math.exp(-16 * dt));
+          // 뛸 때는 디딜 곳이 아니라 지금 지나는 땅을 따라간다(오르막에서 무릎이 치솟지 않게). 앞뒤 한 뼘을 평균 내서 계단도 비탈처럼 넘는다
+          const here = i.ground(f.base.x, f.base.z); let near = 0; for (let j = -2; j <= 2; j++) { const o = 0.05 + j * 0.06; near += i.ground(f.base.x + Math.sin(i.yaw) * o, f.base.z + Math.cos(i.yaw) * o) / 5; }
+          const follow = lerp(f.liftY, near, smooth(0, 0.25, s)) + K.run.y(s) * smooth(0.1, 0.7, g);
+          f.base.y = Math.max(lerp(want, follow, r), here + 0.004); f.contact = 0; f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.07) * (1 - Math.exp(-16 * dt));
         }
       } else if (ride) { f.pitch = damp(f.pitch, 0, 12, dt); f.toe = damp(f.toe, 0, 12, dt); f.step = -1; }
       else if (sit < 0.01) {
@@ -186,7 +189,7 @@ export class Animator {
     if (sit < 0.5) {
       let need = 0; const L = (DIM.thigh + DIM.shin) * 0.992;
       this.feet.forEach((f, k) => { const h = b[`thigh${f.n}`].getWorldPosition(t1), dx = Math.hypot(ank[k].x - h.x, ank[k].z - h.z), max = ank[k].y + Math.sqrt(Math.max(0.05, L * L - dx * dx)); need = Math.min(need, (max - h.y) * (f.contact ? 1 : 1 - r * g)); }); // 뛸 때 공중의 발은 골반을 끌어내리지 않는다
-      const drop = Math.max(this.pelvis.step(clamp(need, -0.3, 0), dt), -0.32) * (1 - sit * 2); b.hips.position.y += Math.min(0, drop); root.updateMatrixWorld(true);
+      const drop = Math.max(this.pelvis.step(clamp(need, lerp(-0.3, -0.12, r * g), 0), dt), -0.32) * (1 - sit * 2); b.hips.position.y += Math.min(0, drop); root.updateMatrixWorld(true);
     }
     // ── 다리
     this.feet.forEach((f, k) => {
