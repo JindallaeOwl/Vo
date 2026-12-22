@@ -130,6 +130,9 @@ export class Animator {
   reset(i: AnimInput) { for (const f of this.feet) { const p = this.rest(f, i); f.base.copy(p); f.yaw = i.yaw + f.s * 0.14; f.off.set(0, 0, 0); f.step = -1; f.pitch = 0; } this.rootY = i.pos.y; this.lastYaw = i.yaw; this.lastSpeed = i.speed; this.moving = false; this.dang.forEach(d => d.reset()); this.first = false; }
   private loc(i: AnimInput, x: number, z: number, o = v()) { const s = Math.sin(i.yaw), c = Math.cos(i.yaw); return o.set(i.pos.x + x * c + z * s, 0, i.pos.z - x * s + z * c); }
   private rest(f: Foot, i: AnimInput) { const p = this.loc(i, f.s * 0.1, f.s * 0.022); p.y = i.ground(p.x, p.z); return p; }
+  private from: [BoneName, THREE.Quaternion][] = []; private fromP = v(); private fromY: number | null = null; private fadeT = 0; private fadeD = 0;
+  /** 지금 자세를 기억해 두고 sec초에 걸쳐 새 동작으로 넘어간다 */
+  fade(sec: number) { this.fromY = this.b.hips.parent!.position.y;  this.from = (['hips', 'spine', 'chest', 'neck', 'head', 'clavL', 'armL', 'foreL', 'handL', 'clavR', 'armR', 'foreR', 'handR', 'thighL', 'shinL', 'footL', 'toeL', 'thighR', 'shinR', 'footR', 'toeR'] as const).map(n => [n, n === 'hips' ? this.b[n].getWorldQuaternion(q()) : this.b[n].quaternion.clone()]); this.fromP.copy(this.b.hips.position); this.fadeT = 0; this.fadeD = sec; for (const f of this.feet) { this.b[`foot${f.n}`].getWorldPosition(f.base); f.base.y -= DIM.ankle; } }
   cancelGesture() { this.idleT = 0; this.gest = null; }
 
   update(i: AnimInput, dt: number) {
@@ -269,7 +272,12 @@ export class Animator {
         const shd = b[`arm${S}`].getWorldPosition(v()), d = h.pos.clone().sub(shd).normalize(); ik2(b[`arm${S}`], b[`fore${S}`], DIM.arm, DIM.fore, h.pos.clone().addScaledVector(d, -0.075), pole, -1, h.w); b[`hand${S}`].quaternion.slerp(q1.identity(), h.w);
       }
     }
-    if (pose.over) { pose.over(); for (const e of this.ease) e.sync(dt); } else for (const e of this.ease) e.step(dt); root.updateMatrixWorld(true);
+    if (pose.over) pose.over();
+    if (this.fadeT < this.fadeD) { // 바로 전 자세에서 지금 자세로 넘어간다
+      if (this.fromY !== null) { this.fromP.y += this.fromY - root.position.y; this.fromY = null; } this.fadeT += dt; const k = smooth(0, 1, this.fadeT / this.fadeD), inv = root.quaternion.clone().invert(); for (const [n, a] of this.from) { const o = b[n]; if (n === 'hips') { o.quaternion.copy(inv.clone().multiply(a.clone().slerp(root.quaternion.clone().multiply(o.quaternion), k))); o.position.lerp(this.fromP, 1 - k); } else o.quaternion.copy(a.clone().slerp(o.quaternion, k)); }
+      for (const e of this.ease) e.sync(dt);
+    } else if (pose.over) for (const e of this.ease) e.sync(dt); else for (const e of this.ease) e.step(dt);
+    root.updateMatrixWorld(true);
     for (const d of this.dang) d.step(dt);
 
     // ── 입김

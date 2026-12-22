@@ -6,7 +6,7 @@ import { createGirl } from './girl';
 import { Psx } from './psx';
 import { DECK, Scooter } from './scooter';
 import { SEAT, STAND, Truck } from './truck';
-import { type Fall, Tumble } from './tumble';
+import { type Bail, BailOut } from './bail';
 import { LAKE, LAMP, World, inTunnel, Lamp, addCol, camHit, ground, groundSmooth, isSnow, laneX, onIce, push } from './world';
 import { angDiff, clamp, damp, dampAng, ease, lerp, smooth } from './util';
 
@@ -111,22 +111,23 @@ export function startGame(canvas: HTMLCanvasElement) {
     }) };
   }); };
   const mount = () => { if (sco.dn) { lift(); return; } flags.clear(); const l = sco.g.worldToLocal(P.pos.clone()), sd = l.x >= 0 ? 1 : -1; approach(() => sco.world(V(sd * 0.42, 0, 0)), () => sco.yaw, () => { mode = 'act'; const s0 = { L: anim.bone('footL').getWorldPosition(V()), R: anim.bone('footR').getWorldPosition(V()) }; act = { t: 0, dur: 1.15, end: () => { mode = 'ride'; idleMouse = 9; }, run: settle(t => { if (t > 0.35) once('k', () => snd.latch()); return ridePose(clamp(t / 1.15), sd, s0); }) }; }); };
-  /** 달리는 중에 뛰어내리면 굴러떨어진다 */
-  let forceFall: Fall | null = null, lastFall: Tumble | null = null;
-  const tumble = () => {
-    flags.clear(); const v = sco.v, room = (d: number) => { const p = sco.world(V(d, 0, 0.3)), q = { x: p.x, z: p.z }; push(q, 0.3, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = Math.abs(sco.steer) > 0.06 ? Math.sign(sco.steer) : Math.random() < 0.5 ? 1 : -1, dn = room(sd) <= room(-sd) + 0.05 ? sd : -sd, ice = onIce(sco.pos.x, sco.pos.z), T = new Tumble(anim, sco.yaw, v, -dn, { ground: groundSmooth, push: (p, r) => push(p, r, sco.col), mu: (x, z) => (onIce(x, z) ? 0.07 : isSnow(x, z) ? 0.6 : 0.75) }, forceFall ?? Tumble.pick(v, sco.steer, sco.braking, ice)); sco.drop(dn); mode = 'act'; snd.bump(1.2); lastFall = T;
-    T.onHit = (p, s) => { snd.bump(s); if (isSnow(p.x, p.z)) for (let i = 0; i < 7; i++) fx.puff(p.clone().add(fx.jit(0.35)), V(0, 0.6, 0).add(fx.jit(1.3)), 0.7, 0.08, 0.4, 0.55, '#ffffff'); };
-    act = { t: 0, dur: 99, end: () => { mode = 'walk'; P.pos.copy(T.end); push(P.pos, 0.27, bodyCol); P.pos.y = groundSmooth(P.pos.x, P.pos.z); P.yaw = T.yaw; P.speed = 0; anim.reset(inp()); save(); }, run: (_t, dt) => {
-      const I = T.step(dt); P.pos.set(T.c.x, groundSmooth(T.c.x, T.c.z), T.c.z); P.yaw = T.yaw; P.speed = 0; if (sco.hit > 0.8) snd.bump(sco.hit); if (sco.v > 1 && isSnow(sco.pos.x, sco.pos.z) && Math.random() < dt * 30) fx.puff(sco.world(V(0, 0.4, 0)).setY(sco.pos.y + 0.05), fx.jit(0.8).add(V(0, 0.4, 0)), 0.6, 0.06, 0.32, 0.5, '#ffffff'); if (T.done) act!.dur = 0; return I;
+  /** 달리는 중에는 뛰어내려 낙법으로 구르고 그대로 달려 나간다 */
+  let forceBail: Bail | null = null, lastBail: BailOut | null = null;
+  const bail = () => {
+    flags.clear(); const v = sco.v, room = (d: number) => { const p = sco.world(V(d, 0, 0.3)), q = { x: p.x, z: p.z }; push(q, 0.3, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = Math.abs(sco.steer) > 0.06 ? -Math.sign(sco.steer) : Math.random() < 0.5 ? 1 : -1, out = room(sd) <= room(-sd) + 0.05 ? sd : -sd;
+    const at0 = anim.bone('hips').getWorldPosition(V()).sub(sco.pos), T = new BailOut(anim, sco.yaw, v, out, { ground: groundSmooth, push: (p, r) => push(p, r, sco.col), ice: onIce }, forceBail ?? BailOut.pick(v, sco.steer, sco.braking, onIce(sco.pos.x, sco.pos.z)), () => sco.pos.clone().add(V(at0.x, 0, at0.z))); let off = false; mode = 'act'; lastBail = T; anim.fade(0.16);
+    T.onHit = (p, s) => { snd.bump(s); if (isSnow(p.x, p.z)) for (let i = 0; i < 4 + s * 3; i++) fx.puff(p.clone().add(fx.jit(0.3)), V(Math.sin(T.yaw) * T.v * 0.25, 0.6, Math.cos(T.yaw) * T.v * 0.25).add(fx.jit(1.2)), 0.7, 0.08, 0.4, 0.5, '#ffffff'); };
+    act = { t: 0, dur: 99, end: () => { mode = 'walk'; P.speed = T.v; coast = 0.8; push(P.pos, 0.27, bodyCol); P.pos.y = groundSmooth(P.pos.x, P.pos.z); anim.fade(0.3); save(); }, run: (_t, dt) => {
+      const I = T.step(dt); if (!off && T.phase !== 'push') { off = true; sco.drop(-out); snd.step(1, false); } P.pos.copy(I.pos); P.yaw = I.yaw = T.yaw; P.speed = 0; if (T.phase === 'push') sco.v = v; if (sco.hit > 0.8) snd.bump(sco.hit); if (sco.v > 1 && off && isSnow(sco.pos.x, sco.pos.z) && Math.random() < dt * 30) fx.puff(sco.world(V(0, 0.4, 0)).setY(sco.pos.y + 0.05), fx.jit(0.8).add(V(0, 0.4, 0)), 0.6, 0.06, 0.32, 0.5, '#ffffff'); if (T.kind === 'slide' && T.p > 0.2 && T.p < 0.75 && isSnow(P.pos.x, P.pos.z) && Math.random() < dt * 40) fx.puff(P.pos.clone().add(fx.jit(0.2)), fx.jit(0.9).add(V(0, 0.7, 0)), 0.6, 0.07, 0.36, 0.5, '#ffffff'); if (T.done) act!.dur = 0; return I;
     } };
   };
   const dismount = () => {
-    if (Math.abs(sco.v) > 1.8) { tumble(); return; } flags.clear(); sco.v = sco.side = 0; sco.kick = -1; const free = (d: number) => { const p = sco.world(V(d * 0.42, 0, 0)), q = { x: p.x, z: p.z }; push(q, 0.27, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = free(1) <= free(-1) + 0.01 ? 1 : -1, s0 = feetAt(sco.world(V(sd * 0.42, 0, 0)), sco.yaw); mode = 'act';
+    if (Math.abs(sco.v) > 1.8) { bail(); return; } flags.clear(); sco.v = sco.side = 0; sco.kick = -1; const free = (d: number) => { const p = sco.world(V(d * 0.42, 0, 0)), q = { x: p.x, z: p.z }; push(q, 0.27, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = free(1) <= free(-1) + 0.01 ? 1 : -1, s0 = feetAt(sco.world(V(sd * 0.42, 0, 0)), sco.yaw); mode = 'act';
     act = { t: 0, dur: 0.95, end: () => { mode = 'walk'; push(P.pos, 0.27, bodyCol); P.pos.y = groundSmooth(P.pos.x, P.pos.z); anim.reset(inp()); save(); }, run: t => { if (t > 0.6) once('k', () => snd.latch()); return ridePose(1 - clamp(t / 0.95), sd, s0); } };
   };
 
   // ── 한 걸음
-  const camPos = V(), camAt = V(), look = V(); let camInit = false, tk = 0, near = 0, view: Lamp = W.lamps[0], stuckGas = 0;
+  const camPos = V(), camAt = V(), look = V(); let coast = 0, camInit = false, tk = 0, near = 0, view: Lamp = W.lamps[0], stuckGas = 0;
   function step(dt: number) {
     time += dt; idleMouse += dt; let I: AnimInput; const mx = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), mz = (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0);
     let gas = 0, turn = 0; let L = W.lamps[0], dl = 1e9; for (const l of W.lamps) { const d = Math.hypot(P.pos.x - l.x, P.pos.z - l.z); if (d < dl) { dl = d; L = l; } } const dT = truck.world(STAND).sub(P.pos).setY(0).length(); near = !L.lit && mode === 'walk' && dl < 3.4 ? 1 - clamp((dl - 1.4) / 2) : 0;
@@ -135,7 +136,7 @@ export function startGame(canvas: HTMLCanvasElement) {
     if (mode === 'walk') {
       if (reveal > 0 && (mx || mz) && reveal > 2) reveal = Math.max(reveal, 6.2);
       let want = 0; if (mx || mz) { const a = camYaw + Math.atan2(-mx, mz), d = angDiff(P.yaw, a); spin(a, P.speed > 2.5 ? 17 : 22, dt); want = (has('ShiftLeft', 'ShiftRight') ? (sprint ? 6.6 : 4.5) : 1.58) * Math.max(0.25, Math.cos(clamp(d, -1.5, 1.5))); }
-      P.speed = want > P.speed ? Math.min(want, P.speed + (want > 2 ? 9 : 7) * dt) : Math.max(want, P.speed - 11 * dt);
+      P.speed = want > P.speed ? Math.min(want, P.speed + (want > 2 ? 9 : 7) * dt) : Math.max(want, P.speed - (coast > 0 ? 3.6 : 11) * dt); coast = Math.max(0, coast - dt);
       const ox = P.pos.x, oz = P.pos.z; P.pos.x += Math.sin(P.yaw) * P.speed * dt; P.pos.z += Math.cos(P.yaw) * P.speed * dt; push(P.pos, 0.27, bodyCol); const real = Math.hypot(P.pos.x - ox, P.pos.z - oz) / dt; if (real < P.speed * 0.8) P.speed = Math.max(real, P.speed - 26 * dt); P.pos.y = groundSmooth(P.pos.x, P.pos.z);
       if (use) { if (!L.lit && dl < 2) lightLamp(L); else if (dS < 1.6 && dS < dT) mount(); else if (dT < 1.9) board(); }
       I = inp(near > 0.2 ? { look: { pos: V(L.x, P.pos.y + 1.2, L.z), w: near * 0.7 } } : undefined);
@@ -143,7 +144,7 @@ export function startGame(canvas: HTMLCanvasElement) {
     else if (mode === 'drive') {
       gas = mz; turn = -mx * (truck.v < -0.1 ? 1 : 1); if (use) alight(); I = (act as typeof act | null)?.run(0, dt) ?? inp(); } else if (mode === 'ride') { gas = mz; turn = -mx; if (use) dismount(); I = (act as typeof act | null)?.run(0, dt) ?? inp(); } else I = inp();
     use = false; bodyCol.on = mode === 'walk'; bodyCol.x = P.pos.x; bodyCol.z = P.pos.z;
-    const driving = mode === 'drive', riding = mode === 'ride'; sco.update(dt, riding ? gas : 0, riding ? turn : 0, riding); if (riding) { I = ridePose(1, 1); if (sco.hit > 0.8) snd.bump(sco.hit); if (sco.kick >= 0) { if (sco.kick < 0.2) flags.delete('p'); else once('p', () => snd.step(0.4, isSnow(P.pos.x, P.pos.z))); } if (sco.v > 3.5 && isSnow(P.pos.x, P.pos.z) && Math.random() < dt * 12) fx.puff(sco.world(V(0, 0.05, -0.5)), fx.jit(0.5).add(V(0, 0.3, 0)), 0.5, 0.05, 0.28, 0.4, '#ffffff'); }
+    const driving = mode === 'drive', riding = mode === 'ride'; sco.update(dt, riding ? gas : 0, riding ? turn : 0, riding || (mode === 'act' && lastBail?.phase === 'push' && !lastBail.done)); if (riding) { I = ridePose(1, 1); if (sco.hit > 0.8) snd.bump(sco.hit); if (sco.kick >= 0) { if (sco.kick < 0.2) flags.delete('p'); else once('p', () => snd.step(0.4, isSnow(P.pos.x, P.pos.z))); } if (sco.v > 3.5 && isSnow(P.pos.x, P.pos.z) && Math.random() < dt * 12) fx.puff(sco.world(V(0, 0.05, -0.5)), fx.jit(0.5).add(V(0, 0.3, 0)), 0.5, 0.05, 0.28, 0.4, '#ffffff'); }
     truck.update(dt, driving ? gas : 0, driving ? turn : 0, driving); if (truck.hit > 0.8) snd.bump(truck.hit); if (driving) { stuckGas = damp(stuckGas, Math.abs(gas), 5, dt); I = seatPose(1, true, { L: V(), R: V() }); I.pose!.look = { pos: truck.world(V(0.33 + truck.steer * 5, 1.2, 6)), w: 1 }; if (Math.random() < dt * (6 + Math.abs(gas) * 14)) fx.puff(truck.world(V(-0.5, 0.33, -1.75)), V(-Math.sin(truck.yaw), 0.15, -Math.cos(truck.yaw)).multiplyScalar(0.6), 1.2, 0.08, 0.6, 0.35, '#b5b6b9'); if (truck.slip > 0.7 || Math.abs(truck.v) > 6) if (Math.random() < dt * 26) for (const e of [-0.6, 0.6]) fx.puff(truck.world(V(e, 0.1, -1.3)), fx.jit(0.8).add(V(0, 0.4, 0)), 0.7, 0.12, 0.6, 0.45, '#ffffff'); }
     anim.update(I, dt);
     for (const s of W.smokes) { s.t -= dt; if (s.t < 0 && s.on() && s.pos.distanceTo(P.pos) < 45) { const st = s.pos === W.steam.pos || (s as any).small; s.t = st ? 0.5 : 0.34; fx.puff(s.pos.clone().add(fx.jit(0.05)), V(0.1, st ? 0.22 : 0.75, 0).add(fx.jit(0.12)), st ? 1.5 : 3.4, st ? 0.05 : 0.22, st ? 0.22 : 1.5, st ? 0.4 : 0.3, st ? '#ffffff' : '#c2c3c6'); } }
@@ -164,5 +165,5 @@ export function startGame(canvas: HTMLCanvasElement) {
 
   let last = performance.now(), auto = true; anim.reset(inp()); step(1 / 60);
   const loop = (n: number) => { requestAnimationFrame(loop); if (!auto) return; const dt = Math.min(0.066, (n - last) / 1000); last = n; if (!menu && dt > 0) { const k = Math.ceil(dt / 0.018); for (let i = 0; i < k; i++) step(dt / k); } psx.render(scene, cam); }; requestAnimationFrame(loop);
-  if (import.meta.env.DEV) (window as any).__g = { THREE, W, P, truck, sco, key, cam, anim, girl, scene, psx, info: () => ({ mode, x: P.pos.x, y: P.pos.y, z: P.pos.z, lit: W.count, calls: psx.gl.info.render }), manual: () => (auto = false), fall: (k: Fall | null) => (forceFall = k), T: () => lastFall, use: () => (use = true), sprint: (b: boolean) => (sprint = b), face: (y: number, p = 0.16) => { camYaw = y; camPitch = p; idleMouse = 0; }, sim: (s: number) => { for (let i = 0; i < s * 60; i++) step(1 / 60); }, draw: () => psx.render(scene, cam) };
+  if (import.meta.env.DEV) (window as any).__g = { THREE, W, P, truck, sco, key, cam, anim, girl, scene, psx, info: () => ({ mode, x: P.pos.x, y: P.pos.y, z: P.pos.z, lit: W.count, calls: psx.gl.info.render }), manual: () => (auto = false), fall: (k: Bail | null) => (forceBail = k), T: () => lastBail, use: () => (use = true), sprint: (b: boolean) => (sprint = b), face: (y: number, p = 0.16) => { camYaw = y; camPitch = p; idleMouse = 0; }, sim: (s: number) => { for (let i = 0; i < s * 60; i++) step(1 / 60); }, draw: () => psx.render(scene, cam) };
 }
