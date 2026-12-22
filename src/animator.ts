@@ -23,7 +23,7 @@ const swingZ = (s: number, m: number) => s * s * (3 - 2 * s) + m * s * (1 - s) *
 
 export interface HandGoal { pos: THREE.Vector3; w: number }
 export interface Pose { // 상호작용, 운전용 덮어쓰기
-  handL?: HandGoal; handR?: HandGoal; footL?: HandGoal; footR?: HandGoal; look?: { pos: THREE.Vector3; w: number }; sit?: number; /** 킥보드 위에 선 정도 */ ride?: number; /** 구르는 중: 골반을 땅에 맞추지 않는다 */ tumble?: boolean; /** 몸이 기울어도 발바닥은 수평 */ flat?: number; nod?: number; pitch?: number; crouch?: number;
+  handL?: HandGoal; handR?: HandGoal; footL?: HandGoal; footR?: HandGoal; look?: { pos: THREE.Vector3; w: number }; sit?: number; /** 킥보드 위에 선 정도 */ ride?: number; /** 구르는 중: 골반을 땅에 맞추지 않는다 */ tumble?: boolean; /** 다 계산한 뒤 뼈를 직접 덮어쓴다(물리) */ over?: () => void; /** 몸이 기울어도 발바닥은 수평 */ flat?: number; nod?: number; pitch?: number; crouch?: number;
 }
 export interface AnimInput { pos: THREE.Vector3; yaw: number; speed: number; ground: (x: number, z: number) => number; up?: THREE.Quaternion; pose?: Pose; idleGestures?: boolean }
 
@@ -52,6 +52,8 @@ class Ease {
   constructor(private b: THREE.Bone, private limit: number) {}
   private static vec(a: THREE.Quaternion, o: THREE.Vector3) { if (a.w < 0) a.set(-a.x, -a.y, -a.z, -a.w); const s = Math.hypot(a.x, a.y, a.z); return s < 1e-6 ? o.set(0, 0, 0) : o.set(a.x, a.y, a.z).multiplyScalar((2 * Math.atan2(s, a.w)) / s); }
   private static quat(x: THREE.Vector3, o: THREE.Quaternion) { const l = x.length(); return l < 1e-6 ? o.identity() : o.setFromAxisAngle(t1.copy(x).divideScalar(l), l); }
+  /** 다른 곳에서 정한 자세를 그대로 받아들이고, 다음에 이어 갈 속도만 기억한다 */
+  sync(dt: number) { const n = this.b.quaternion; if (this.init) Ease.vec(this.out.clone().invert().multiply(n), this.last).divideScalar(dt).clampLength(0, 8); this.out.copy(n); this.prev.copy(n); this.x.set(0, 0, 0); this.vx.set(0, 0, 0); this.init = true; }
   step(dt: number) {
     const b = this.b, want = b.quaternion.clone(), w = 15; if (!this.init) { this.out.copy(want); this.prev.copy(want); this.init = true; return; }
     const wv = Ease.vec(this.prev.invert().multiply(want), v()).divideScalar(dt); this.prev.copy(want);
@@ -267,7 +269,7 @@ export class Animator {
         const shd = b[`arm${S}`].getWorldPosition(v()), d = h.pos.clone().sub(shd).normalize(); ik2(b[`arm${S}`], b[`fore${S}`], DIM.arm, DIM.fore, h.pos.clone().addScaledVector(d, -0.075), pole, -1, h.w); b[`hand${S}`].quaternion.slerp(q1.identity(), h.w);
       }
     }
-    for (const e of this.ease) e.step(dt); root.updateMatrixWorld(true);
+    if (pose.over) { pose.over(); for (const e of this.ease) e.sync(dt); } else for (const e of this.ease) e.step(dt); root.updateMatrixWorld(true);
     for (const d of this.dang) d.step(dt);
 
     // ── 입김

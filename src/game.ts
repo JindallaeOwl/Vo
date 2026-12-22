@@ -6,8 +6,8 @@ import { createGirl } from './girl';
 import { Psx } from './psx';
 import { DECK, Scooter } from './scooter';
 import { SEAT, STAND, Truck } from './truck';
-import { Tumble } from './tumble';
-import { LAKE, LAMP, World, inTunnel, Lamp, addCol, camHit, ground, groundSmooth, isSnow, laneX, push } from './world';
+import { type Fall, Tumble } from './tumble';
+import { LAKE, LAMP, World, inTunnel, Lamp, addCol, camHit, ground, groundSmooth, isSnow, laneX, onIce, push } from './world';
 import { angDiff, clamp, damp, dampAng, ease, lerp, smooth } from './util';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), KEY = 'dawn-lamp-1';
@@ -112,8 +112,9 @@ export function startGame(canvas: HTMLCanvasElement) {
   }); };
   const mount = () => { if (sco.dn) { lift(); return; } flags.clear(); const l = sco.g.worldToLocal(P.pos.clone()), sd = l.x >= 0 ? 1 : -1; approach(() => sco.world(V(sd * 0.42, 0, 0)), () => sco.yaw, () => { mode = 'act'; const s0 = { L: anim.bone('footL').getWorldPosition(V()), R: anim.bone('footR').getWorldPosition(V()) }; act = { t: 0, dur: 1.15, end: () => { mode = 'ride'; idleMouse = 9; }, run: settle(t => { if (t > 0.35) once('k', () => snd.latch()); return ridePose(clamp(t / 1.15), sd, s0); }) }; }); };
   /** 달리는 중에 뛰어내리면 굴러떨어진다 */
+  let forceFall: Fall | null = null, lastFall: Tumble | null = null;
   const tumble = () => {
-    flags.clear(); const v = sco.v, room = (d: number) => { const p = sco.world(V(d, 0, 0.3)), q = { x: p.x, z: p.z }; push(q, 0.3, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = Math.abs(sco.steer) > 0.06 ? Math.sign(sco.steer) : Math.random() < 0.5 ? 1 : -1, dn = room(sd) <= room(-sd) + 0.05 ? sd : -sd, T = new Tumble(anim, sco.yaw - dn * 0.22, v, -dn, groundSmooth, p => push(p, 0.3, sco.col)); sco.drop(dn); mode = 'act'; snd.bump(1.2);
+    flags.clear(); const v = sco.v, room = (d: number) => { const p = sco.world(V(d, 0, 0.3)), q = { x: p.x, z: p.z }; push(q, 0.3, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = Math.abs(sco.steer) > 0.06 ? Math.sign(sco.steer) : Math.random() < 0.5 ? 1 : -1, dn = room(sd) <= room(-sd) + 0.05 ? sd : -sd, ice = onIce(sco.pos.x, sco.pos.z), T = new Tumble(anim, sco.yaw, v, -dn, { ground: groundSmooth, push: (p, r) => push(p, r, sco.col), mu: (x, z) => (onIce(x, z) ? 0.07 : isSnow(x, z) ? 0.6 : 0.75) }, forceFall ?? Tumble.pick(v, sco.steer, sco.braking, ice)); sco.drop(dn); mode = 'act'; snd.bump(1.2); lastFall = T;
     T.onHit = (p, s) => { snd.bump(s); if (isSnow(p.x, p.z)) for (let i = 0; i < 7; i++) fx.puff(p.clone().add(fx.jit(0.35)), V(0, 0.6, 0).add(fx.jit(1.3)), 0.7, 0.08, 0.4, 0.55, '#ffffff'); };
     act = { t: 0, dur: 99, end: () => { mode = 'walk'; P.pos.copy(T.end); push(P.pos, 0.27, bodyCol); P.pos.y = groundSmooth(P.pos.x, P.pos.z); P.yaw = T.yaw; P.speed = 0; anim.reset(inp()); save(); }, run: (_t, dt) => {
       const I = T.step(dt); P.pos.set(T.c.x, groundSmooth(T.c.x, T.c.z), T.c.z); P.yaw = T.yaw; P.speed = 0; if (sco.hit > 0.8) snd.bump(sco.hit); if (sco.v > 1 && isSnow(sco.pos.x, sco.pos.z) && Math.random() < dt * 30) fx.puff(sco.world(V(0, 0.4, 0)).setY(sco.pos.y + 0.05), fx.jit(0.8).add(V(0, 0.4, 0)), 0.6, 0.06, 0.32, 0.5, '#ffffff'); if (T.done) act!.dur = 0; return I;
@@ -163,5 +164,5 @@ export function startGame(canvas: HTMLCanvasElement) {
 
   let last = performance.now(), auto = true; anim.reset(inp()); step(1 / 60);
   const loop = (n: number) => { requestAnimationFrame(loop); if (!auto) return; const dt = Math.min(0.066, (n - last) / 1000); last = n; if (!menu && dt > 0) { const k = Math.ceil(dt / 0.018); for (let i = 0; i < k; i++) step(dt / k); } psx.render(scene, cam); }; requestAnimationFrame(loop);
-  if (import.meta.env.DEV) (window as any).__g = { THREE, W, P, truck, sco, key, cam, anim, girl, scene, psx, info: () => ({ mode, x: P.pos.x, y: P.pos.y, z: P.pos.z, lit: W.count, calls: psx.gl.info.render }), manual: () => (auto = false), use: () => (use = true), sprint: (b: boolean) => (sprint = b), face: (y: number, p = 0.16) => { camYaw = y; camPitch = p; idleMouse = 0; }, sim: (s: number) => { for (let i = 0; i < s * 60; i++) step(1 / 60); }, draw: () => psx.render(scene, cam) };
+  if (import.meta.env.DEV) (window as any).__g = { THREE, W, P, truck, sco, key, cam, anim, girl, scene, psx, info: () => ({ mode, x: P.pos.x, y: P.pos.y, z: P.pos.z, lit: W.count, calls: psx.gl.info.render }), manual: () => (auto = false), fall: (k: Fall | null) => (forceFall = k), T: () => lastFall, use: () => (use = true), sprint: (b: boolean) => (sprint = b), face: (y: number, p = 0.16) => { camYaw = y; camPitch = p; idleMouse = 0; }, sim: (s: number) => { for (let i = 0; i < s * 60; i++) step(1 / 60); }, draw: () => psx.render(scene, cam) };
 }
