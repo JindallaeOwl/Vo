@@ -25,7 +25,7 @@ export function startGame(canvas: HTMLCanvasElement) {
 
   // ── 누군가 먼저 지나간 발자국. 등불까지만 이어진다
   for (const path of [[[laneX(-20) + 0.3, -20], [laneX(-12) - 0.6, -12], [laneX(-4) + 0.7, -4], [laneX(4) + 0.6, 4], [laneX(8.6) + 1.4, 8.6], [4.5, 10.1], [9.7, 10.1], [12, 9.5], [LAMP.x - 0.75, LAMP.z]], ...W.trails] as [number, number][][]) { let side = 1, carry = 0; for (let i = 0; i < path.length - 1; i++) { const [ax, az] = path[i], [bx, bz] = path[i + 1], l = Math.hypot(bx - ax, bz - az), a = Math.atan2(bx - ax, bz - az); for (let d = carry; d < l; d += 0.52) { const x = lerp(ax, bx, d / l) + Math.cos(a) * 0.08 * side, z = lerp(az, bz, d / l) - Math.sin(a) * 0.08 * side; side = -side; if (isSnow(x, z) || Math.hypot(x - LAKE.x, z - LAKE.z) < 25) fx.old.put(x, z, a + Math.PI, side); carry = d + 0.52 - l; } } }
-  anim.onStep = f => { const snow = isSnow(f.pos.x, f.pos.z); if (snow) fx.foot.put(f.pos.x + Math.sin(f.yaw) * 0.04, f.pos.z + Math.cos(f.yaw) * 0.04, f.yaw + Math.PI, f.side); snd.step(f.run, snow); if (snow && f.run > 0.5) for (let i = 0; i < 2; i++) fx.puff(f.pos.clone().add(fx.jit(0.08)), V(0, 0.35, 0).add(fx.jit(0.5)), 0.45, 0.06, 0.22, 0.5, '#ffffff'); };
+  anim.onStep = f => { const snow = isSnow(f.pos.x, f.pos.z); if (snow) fx.foot.put(f.pos.x + Math.sin(f.yaw) * 0.04, f.pos.z + Math.cos(f.yaw) * 0.04, f.yaw + Math.PI, f.side); snd.step(f.run + anim.q * 0.5, snow); if (snow && f.run > 0.5) for (let i = 0; i < 2 + anim.q * 3; i++) fx.puff(f.pos.clone().add(fx.jit(0.08)), V(0, 0.35, 0).add(fx.jit(0.5)), 0.45, 0.06, 0.22, 0.5, '#ffffff'); };
   anim.onBreath = (p, d, s) => { for (let i = 0; i < 3; i++) fx.puff(p.clone().addScaledVector(d, i * 0.03), d.clone().multiplyScalar(0.5 * s + i * 0.12).add(V(Math.sin(P.yaw) * P.speed * 0.8, 0.05, Math.cos(P.yaw) * P.speed * 0.8)), 1.1 + i * 0.2, 0.05, 0.3 * s + 0.1, 0.34 * s, '#ffffff'); };
   truck.onTrack = (x, z, a) => { if (isSnow(x, z)) fx.tire.put(x, z, a); };
 
@@ -35,9 +35,11 @@ export function startGame(canvas: HTMLCanvasElement) {
   const key = new Set<string>(); let use = false; const has = (...k: string[]) => k.some(a => key.has(a));
   let wiped = false; const reset = () => { wiped = true; try { localStorage.removeItem(KEY); } catch { /* 무시 */ } location.reload(); };
   const lock = () => { try { const r = canvas.requestPointerLock?.() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* 드래그로 대신 */ } };
+  let sprint = false, shiftAt = -1e9;
   addEventListener('keydown', e => {
     if (e.code === 'Escape') { setMenu(!menu); return; } if (menu) { if (e.code === 'Backspace') reset(); return; } snd.start();
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+    if (e.code.startsWith('Shift') && !e.repeat) { const n = performance.now(); sprint = n - shiftAt < 340; shiftAt = n; } // 두 번 빠르게 누르고 있으면 전력 질주
     if (e.code === 'KeyE' && !e.repeat) use = true; key.add(e.code);
   });
   addEventListener('keyup', e => key.delete(e.code)); addEventListener('blur', () => key.clear());
@@ -110,7 +112,7 @@ export function startGame(canvas: HTMLCanvasElement) {
     const dS = Math.hypot(P.pos.x - sco.pos.x, P.pos.z - sco.pos.z); sco.pulse = mode === 'walk' && dS < 1.6 && dS < dT ? 0.5 + 0.5 * Math.sin(time * 4.2) : damp(sco.pulse, 0, 6, dt);
     if (mode === 'walk') {
       if (reveal > 0 && (mx || mz) && reveal > 2) reveal = Math.max(reveal, 6.2);
-      let want = 0; if (mx || mz) { const a = camYaw + Math.atan2(-mx, mz), d = angDiff(P.yaw, a); P.yaw += d * (1 - Math.exp(-(P.speed > 2.5 ? 8.5 : 12) * dt)); want = (has('ShiftLeft', 'ShiftRight') ? 4.5 : 1.58) * Math.max(0.25, Math.cos(clamp(d, -1.5, 1.5))); }
+      let want = 0; if (mx || mz) { const a = camYaw + Math.atan2(-mx, mz), d = angDiff(P.yaw, a); P.yaw += d * (1 - Math.exp(-(P.speed > 2.5 ? 8.5 : 12) * dt)); want = (has('ShiftLeft', 'ShiftRight') ? (sprint ? 6.6 : 4.5) : 1.58) * Math.max(0.25, Math.cos(clamp(d, -1.5, 1.5))); }
       P.speed = want > P.speed ? Math.min(want, P.speed + (want > 2 ? 9 : 7) * dt) : Math.max(want, P.speed - 11 * dt);
       const ox = P.pos.x, oz = P.pos.z; P.pos.x += Math.sin(P.yaw) * P.speed * dt; P.pos.z += Math.cos(P.yaw) * P.speed * dt; push(P.pos, 0.27, bodyCol); const real = Math.hypot(P.pos.x - ox, P.pos.z - oz) / dt; if (real < P.speed * 0.8) P.speed = Math.max(real, P.speed - 26 * dt); P.pos.y = groundSmooth(P.pos.x, P.pos.z);
       if (use) { if (!L.lit && dl < 2) lightLamp(L); else if (dS < 1.6 && dS < dT) mount(); else if (dT < 1.9) board(); }
@@ -130,9 +132,9 @@ export function startGame(canvas: HTMLCanvasElement) {
   function cameraStep(dt: number) {
     const onTruck = mode === 'drive' || (mode === 'act' && truck.engine > 0.3), moving = P.speed > 0.5;
     if (mode === 'drive') { if (idleMouse > 1.2) camYaw = dampAng(camYaw, truck.yaw + (truck.v < -1 ? 0 : truck.steer * 0.3), 2.4 * clamp(Math.abs(truck.v) / 3 + 0.25), dt); if (idleMouse > 2) camPitch = damp(camPitch, 0.24, 1.5, dt); } else if (mode === 'ride') { if (idleMouse > 1.2) camYaw = dampAng(camYaw, sco.yaw + sco.steer * 0.3, 2.6 * clamp(Math.abs(sco.v) / 2.5), dt); } else if (moving && idleMouse > 2.2) camYaw = dampAng(camYaw, P.yaw, 0.55, dt);
-    const want = onTruck ? 6.1 : mode === 'ride' ? lerp(3.1, 3.9, smooth(1, 6, sco.v)) : lerp(3.0, 3.5, smooth(2, 3.8, P.speed)), base = onTruck ? truck.pos.clone().add(V(0, 1.35, 0)) : P.pos.clone().add(V(0, 1.22, 0)); if (!camInit) look.copy(base); look.x = damp(look.x, base.x, onTruck ? 16 : 13, dt); look.z = damp(look.z, base.z, onTruck ? 16 : 13, dt); look.y = damp(look.y, base.y, 7, dt);
+    const want = onTruck ? 6.1 : mode === 'ride' ? lerp(3.1, 3.9, smooth(1, 6, sco.v)) : lerp(3.0, 3.5, smooth(2, 3.8, P.speed)) + 0.35 * anim.q, base = onTruck ? truck.pos.clone().add(V(0, 1.35, 0)) : P.pos.clone().add(V(0, 1.22, 0)); if (!camInit) look.copy(base); look.x = damp(look.x, base.x, onTruck ? 16 : 13, dt); look.z = damp(look.z, base.z, onTruck ? 16 : 13, dt); look.y = damp(look.y, base.y, 7, dt);
     const cp = Math.cos(camPitch), dir = V(-Math.sin(camYaw) * cp, Math.sin(camPitch), -Math.cos(camYaw) * cp), right = V(-Math.cos(camYaw), 0, Math.sin(camYaw)).multiplyScalar(onTruck ? 0 : 0.22), at = look.clone().add(right), end = at.clone().addScaledVector(dir, want), hit = Math.max(0.55, want * camHit(look, end, 0.2, truck.col)); camDist = camInit && hit > camDist ? damp(camDist, hit, 3.5, dt) : camInit ? damp(camDist, hit, 22, dt) : hit; if (camDist > hit + 0.4) camDist = hit + 0.4;
-    camPos.copy(at).addScaledVector(dir, camDist); camAt.copy(at); let fov = onTruck ? 54 + clamp(Math.abs(truck.v)) * 2 : mode === 'ride' ? 50 + 5 * smooth(2, 7, sco.v) : 50;
+    camPos.copy(at).addScaledVector(dir, camDist); camAt.copy(at); let fov = onTruck ? 54 + clamp(Math.abs(truck.v)) * 2 : mode === 'ride' ? 50 + 5 * smooth(2, 7, sco.v) : 50 + 6 * anim.q;
     // 등불을 켠 뒤 잠시 마을을 내려다본다
     if (reveal > 0) { reveal += dt; const e = ease(clamp((reveal - 1.1) / 1.9)) * (1 - ease(clamp((reveal - 8.4) / 1.8))); const rp = view.from.clone().add(V(-0.1 * reveal, 0, 0)), ra = view.at.clone(); camPos.lerp(rp, e); camAt.lerp(ra, e); fov = lerp(fov, 52, e); if (reveal > 10.4) reveal = 0; }
     cam.position.copy(camPos); cam.lookAt(camAt); if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); } camInit = true;
@@ -140,5 +142,5 @@ export function startGame(canvas: HTMLCanvasElement) {
 
   let last = performance.now(), auto = true; anim.reset(inp()); step(1 / 60);
   const loop = (n: number) => { requestAnimationFrame(loop); if (!auto) return; const dt = Math.min(0.066, (n - last) / 1000); last = n; if (!menu && dt > 0) { const k = Math.ceil(dt / 0.018); for (let i = 0; i < k; i++) step(dt / k); } psx.render(scene, cam); }; requestAnimationFrame(loop);
-  if (import.meta.env.DEV) (window as any).__g = { THREE, W, P, truck, sco, key, cam, anim, girl, scene, psx, info: () => ({ mode, x: P.pos.x, y: P.pos.y, z: P.pos.z, lit: W.count, calls: psx.gl.info.render }), manual: () => (auto = false), use: () => (use = true), face: (y: number, p = 0.16) => { camYaw = y; camPitch = p; idleMouse = 0; }, sim: (s: number) => { for (let i = 0; i < s * 60; i++) step(1 / 60); }, draw: () => psx.render(scene, cam) };
+  if (import.meta.env.DEV) (window as any).__g = { THREE, W, P, truck, sco, key, cam, anim, girl, scene, psx, info: () => ({ mode, x: P.pos.x, y: P.pos.y, z: P.pos.z, lit: W.count, calls: psx.gl.info.render }), manual: () => (auto = false), use: () => (use = true), sprint: (b: boolean) => (sprint = b), face: (y: number, p = 0.16) => { camYaw = y; camPitch = p; idleMouse = 0; }, sim: (s: number) => { for (let i = 0; i < s * 60; i++) step(1 / 60); }, draw: () => psx.render(scene, cam) };
 }

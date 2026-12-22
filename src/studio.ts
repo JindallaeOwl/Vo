@@ -19,12 +19,12 @@ export function startStudio(canvas: HTMLCanvasElement) {
   const ui = document.createElement('div'); ui.className = 'studio'; document.body.append(ui);
   const btn = (label: string, f: () => void) => { const b = document.createElement('button'); b.textContent = label; b.onclick = f; return b; };
   const row = (...e: HTMLElement[]) => { const d = document.createElement('div'); d.className = 'row'; d.append(...e); ui.append(d); };
-  row(btn('대기', () => (st.want = 0)), btn('걷기', () => { st.want = 1.58; pick('walk'); }), btn('달리기', () => { st.want = 4.5; pick('run'); }), btn('돌기', () => (st.circle = !st.circle)));
+  row(btn('대기', () => (st.want = 0)), btn('걷기', () => { st.want = 1.58; pick('walk'); }), btn('달리기', () => { st.want = 4.5; pick('run'); }), btn('전력 질주', () => { st.want = 6.6; pick('sprint'); }), btn('돌기', () => (st.circle = !st.circle)));
   row(btn('앞', () => (st.view = 0)), btn('옆', () => (st.view = Math.PI / 2)), btn('뒤', () => (st.view = Math.PI)), btn('느리게', () => (st.slow = st.slow === 1 ? 0.2 : 1)), btn('멈춤', () => (st.freeze = !st.freeze)));
-  const names: Record<keyof GaitParams, [string, number, number]> = { stride: ['보폭', 0.6, 2.8], duty: ['딛는 비율', 0.25, 0.7], front: ['앞디딤', 0.25, 0.6], bob: ['상하 움직임', 0, 0.08], drop: ['무릎 굽힘', 0, 0.14], sway: ['좌우 이동', 0, 0.05], hipYaw: ['골반 회전', 0, 0.5], hipRoll: ['골반 기울기', 0, 0.2], lean: ['상체 기울기', -0.1, 0.5], arm: ['팔 흔들림', 0, 1.2], elbow: ['팔꿈치', 0, 2.2], twist: ['어깨 회전', 0, 0.6], feetX: ['발 간격', 0, 0.12] };
+  const names: Record<keyof GaitParams, [string, number, number]> = { stride: ['보폭', 0.6, 3.4], duty: ['딛는 비율', 0.18, 0.7], front: ['앞디딤', 0.25, 0.6], bob: ['상하 움직임', 0, 0.08], drop: ['무릎 굽힘', 0, 0.14], sway: ['좌우 이동', 0, 0.05], hipYaw: ['골반 회전', 0, 0.5], hipRoll: ['골반 기울기', 0, 0.2], lean: ['상체 기울기', -0.1, 0.5], arm: ['팔 흔들림', 0, 1.2], elbow: ['팔꿈치', 0, 2.2], twist: ['어깨 회전', 0, 0.6], feetX: ['발 간격', 0, 0.12] };
   const box = document.createElement('div'); ui.append(box);
-  const pick = (k: 'walk' | 'run') => {
-    box.replaceChildren(); const h = document.createElement('p'); h.textContent = k === 'walk' ? '걷기 값' : '달리기 값'; box.append(h);
+  const pick = (k: 'walk' | 'run' | 'sprint') => {
+    box.replaceChildren(); const h = document.createElement('p'); h.textContent = k === 'walk' ? '걷기 값' : k === 'run' ? '달리기 값' : '전력 질주 값'; box.append(h);
     for (const [n, [label, a, z]] of Object.entries(names) as [keyof GaitParams, [string, number, number]][]) {
       const l = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output'); i.type = 'range'; i.min = String(a); i.max = String(z); i.step = 'any'; i.value = String(TUNE[k][n]); o.textContent = TUNE[k][n].toFixed(3);
       i.oninput = () => { TUNE[k][n] = +i.value; o.textContent = (+i.value).toFixed(3); }; l.append(label, i, o); box.append(l);
