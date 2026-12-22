@@ -8,7 +8,7 @@ export const DECK = 0.158; const R = 0.125, FZ = 0.5, BZ = -0.47, TILT = 0.157, 
 
 /* 전동 킥보드. 앞은 +Z */
 export class Scooter {
-  g = new THREE.Group(); pos = V(); yaw = 0; v = 0; side = 0; steer = 0; roll = 0; pitch = 0; tilt = new THREE.Quaternion(); col: Col; on = 0; pulse = 0; hit = 0; braking = false; kick = -1; stand = 1; /** 넘어진 쪽(왼쪽 +1), 0이면 서 있음 */ dn = 0; fallen = 0; private fv = 0;
+  g = new THREE.Group(); pos = V(); yaw = 0; v = 0; side = 0; steer = 0; roll = 0; pitch = 0; tilt = new THREE.Quaternion(); col: Col; on = 0; pulse = 0; hit = 0; braking = false; kick = -1; stand = 1; /** 넘어진 쪽(왼쪽 +1), 0이면 서 있음 */ dn = 0; fallen = 0; /** 가감속에 따른 상체 기울기 */ lean = 0; private fv = 0;
   onTrack?: (x: number, z: number, yaw: number) => void; private bar = new THREE.Group(); private wheels: THREE.Group[] = []; private leg = new THREE.Group(); private tail = new THREE.MeshBasicMaterial({ color: '#3a1210' }); private screen = new THREE.MeshBasicMaterial({ color: '#101215' }); private light: Light; private dist = 0;
   constructor(W: World) {
     const D = '#6b6c73', K = '#2c2d32', O = '#f09a34', add = (o: THREE.Object3D, geo: THREE.BufferGeometry, t: string, mat?: THREE.Material) => { const m = new THREE.Mesh(prep(geo, t), mat ?? getMat('metal')); m.castShadow = !mat; m.receiveShadow = true; o.add(m); return m; };
@@ -49,6 +49,7 @@ export class Scooter {
     this.side += -rate * this.v * (ice ? 0.7 : 0.16) * dt; this.side = clamp(this.side * Math.exp(-(ice ? 1.3 : 6) * dt), -2, 2);
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw), vx = s * this.v + c * this.side, vz = c * this.v - s * this.side; if (riding || slide) { this.pos.x += vx * dt; this.pos.z += vz * dt; }
     if (riding || (slide && this.v)) for (const o of [0.42, -0.35]) { const p = { x: this.pos.x + s * o, z: this.pos.z + c * o }, x0 = p.x, z0 = p.z; if (push(p, 0.24, this.col) > 1e-4) { const dx = p.x - x0, dz = p.z - z0, l = Math.hypot(dx, dz); this.pos.x += dx; this.pos.z += dz; this.yaw += clamp((dx * c - dz * s) * o * 0.9, -0.06, 0.06); const into = l > 1e-6 ? -(vx * dx + vz * dz) / l : 0; if (into > 0.15) { this.hit = Math.max(this.hit, into); this.v *= Math.exp(-into * 0.4); this.side *= 0.4; } } }
+    this.lean = damp(this.lean, this.braking ? -0.05 : 0.04 * clamp(this.v / 5), 9, dt);
     this.roll = damp(this.roll, riding ? clamp(-rate * this.v * 0.075, -0.3, 0.3) : -0.11 * this.stand, 7, dt); if (slide && this.fv) { this.fv += 11 * (0.12 + this.fallen) * dt; this.fallen += this.fv * dt; if (this.fallen >= 1) { this.fallen = 1; this.fv = 0; this.hit = 2; } } if (this.dn) this.roll = lerp(-0.11, -this.dn * 1.41, this.fallen); this.dist += Math.hypot(vx, vz) * dt; if (riding && this.dist > 0.3) { this.dist = 0; this.onTrack?.(this.pos.x + s * BZ, this.pos.z + c * BZ, Math.atan2(vx, vz)); }
     for (const w of this.wheels) w.rotation.x += (this.v / R) * dt; this.sync(dt);
   }

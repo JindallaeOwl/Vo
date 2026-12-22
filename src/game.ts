@@ -59,11 +59,15 @@ export function startGame(canvas: HTMLCanvasElement) {
   interface Act { t: number; dur: number; run: (t: number, dt: number) => AnimInput; end: () => void } let act: Act | null = null; const flags = new Set<string>(), once = (k: string, f: () => void) => { if (!flags.has(k)) { flags.add(k); f(); } };
   const inp = (pose?: Pose): AnimInput => ({ pos: P.pos, yaw: P.yaw, speed: P.speed, ground, pose });
   /** 목표 지점까지 걸어가 방향을 맞춘 다음 이어서 실행 */
+  /** 서서히 돌기 시작해서 서서히 멈춘다 */
+  let yv = 0, yl = 0; const spin = (to: number, w: number, dt: number) => { if (P.yaw !== yl) yv = 0; let a = w * w * angDiff(P.yaw, to) - 2 * w * yv; if (a * yv >= 0) a = clamp(a, -150, 150); yv = clamp(yv + a * dt, -13, 13); P.yaw += yv * dt; yl = P.yaw; };
+  /** 걸어온 자리와 연출이 시작되는 자리의 차이를 천천히 푼다 */
+  const settle = (run: (t: number, dt: number) => AnimInput) => { const p0 = P.pos.clone(), y0 = P.yaw; let dp: THREE.Vector3 | null = null, dy = 0; return (t: number, dt: number) => { const I = run(t, dt); if (!dp) { dp = p0.clone().sub(I.pos); dy = angDiff(I.yaw, y0); } const k = 1 - smooth(0, 0.6, t); if (k > 0) { I.pos = P.pos.addScaledVector(dp, k); P.yaw = I.yaw += dy * k; } return I; }; };
   const approach = (to: () => THREE.Vector3, yaw: () => number, then: () => void) => {
     mode = 'act'; let settle = 0; act = { t: 0, dur: 99, end: () => {}, run: (t, dt) => {
       const g = to(), dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz);
-      if (d > 0.06 && t < 3) { P.yaw = dampAng(P.yaw, Math.atan2(dx, dz), 11, dt); const al = Math.max(0, Math.cos(angDiff(P.yaw, Math.atan2(dx, dz)))); P.speed = damp(P.speed, clamp(d * 4, 0.35, 1.5) * al, 10, dt); const s = Math.min(d, P.speed * dt); P.pos.x += (dx / d) * s; P.pos.z += (dz / d) * s; }
-      else { P.speed = damp(P.speed, 0, 16, dt); if (P.speed < 0.1) P.speed = 0; P.yaw = dampAng(P.yaw, yaw(), 9, dt); settle += dt; if (settle > 0.45 && Math.abs(angDiff(P.yaw, yaw())) < 0.06) act!.dur = 0; }
+      if (d > 0.06 && t < 3) { if (d > 0.14) spin(Math.atan2(dx, dz), 15, dt); const al = d > 0.14 ? Math.max(0, Math.cos(angDiff(P.yaw, Math.atan2(dx, dz)))) : 1; P.speed = damp(P.speed, clamp(d * 4, 0.35, 1.5) * al, 10, dt); const s = Math.min(d, P.speed * dt); P.pos.x += (dx / d) * s; P.pos.z += (dz / d) * s; }
+      else { P.speed = damp(P.speed, 0, 16, dt); if (P.speed < 0.1) P.speed = 0; spin(yaw(), 13, dt); settle += dt; if (settle > 0.45 && Math.abs(angDiff(P.yaw, yaw())) < 0.06) act!.dur = 0; }
       P.pos.y = groundSmooth(P.pos.x, P.pos.z); return inp();
     } }; act.end = then;
   };
@@ -83,7 +87,7 @@ export function startGame(canvas: HTMLCanvasElement) {
     return { pos: P.pos, yaw: P.yaw, speed: 0, ground, up: k > 0.3 ? new THREE.Quaternion().slerp(truck.tilt, smooth(0.35, 0.7, k)) : undefined, pose: { sit, footR: foot(start.R, V(0.24, 0.6, 1.2), 0.34, 0.56), footL: foot(start.L, V(0.42, 0.6, 1.2), 0.5, 0.72), handR: k < 0.45 ? { pos: hd, w: rOut } : { pos: wr, w: rIn }, handL: { pos: hd.lerp(wl, lWh), w: lDoor }, look: { pos: truck.world(k < 0.4 ? V(0.7, 0.95, 0.7) : V(0.33, 1.2, 6)), w: 0.8 } } };
   };
   const feetAt = (o: THREE.Vector3, yaw: number) => { const f = (s: number) => { const x = o.x + Math.cos(yaw) * 0.1 * s, z = o.z - Math.sin(yaw) * 0.1 * s; return V(x, ground(x, z) + 0.083, z); }; return { L: f(1), R: f(-1) }; };
-  const board = () => { flags.clear(); approach(() => truck.world(STAND), () => truck.yaw - Math.PI / 2 + 0.3, () => { mode = 'act'; const s0 = { L: anim.bone('footL').getWorldPosition(V()), R: anim.bone('footR').getWorldPosition(V()) }; act = { t: 0, dur: 2.7, end: () => { mode = 'drive'; camYaw = truck.yaw + angDiff(truck.yaw, camYaw); idleMouse = 9; }, run: t => { const k = t / 2.7; if (k > 0.16) once('o', () => snd.door(false)); if (k > 0.94) once('c', () => { snd.door(true); snd.starter(); }); return seatPose(clamp(k), k > 0.5, s0); } }; }); };
+  const board = () => { flags.clear(); approach(() => truck.world(STAND), () => truck.yaw - Math.PI / 2 + 0.3, () => { mode = 'act'; const s0 = { L: anim.bone('footL').getWorldPosition(V()), R: anim.bone('footR').getWorldPosition(V()) }; act = { t: 0, dur: 2.7, end: () => { mode = 'drive'; camYaw = truck.yaw + angDiff(truck.yaw, camYaw); idleMouse = 9; }, run: settle(t => { const k = t / 2.7; if (k > 0.16) once('o', () => snd.door(false)); if (k > 0.94) once('c', () => { snd.door(true); snd.starter(); }); return seatPose(clamp(k), k > 0.5, s0); }) }; }); };
   const alight = () => {
     if (Math.abs(truck.v) > 1.2) { return; } flags.clear(); mode = 'act'; truck.v = truck.side = 0; const st = truck.world(STAND), q = { x: st.x, z: st.z }; push(q, 0.34, truck.col); const mv = V(q.x - st.x, 0, q.z - st.z); let done = 0, s0 = feetAt(st, truck.yaw - Math.PI / 2 + 0.3);
     act = { t: 0, dur: 2.5, end: () => { mode = 'walk'; P.pos.y = groundSmooth(P.pos.x, P.pos.z); anim.reset(inp()); }, run: t => { const u = ease(clamp(t / 0.4)); if (mv.lengthSq() > 1e-5 && done < 1) { truck.pos.addScaledVector(mv, u - done); done = u; s0 = feetAt(truck.world(STAND), truck.yaw - Math.PI / 2 + 0.3); } const k = 1 - t / 2.5; if (k < 0.94) once('o', () => snd.door(false)); if (k < 0.17) once('c', () => snd.door(true)); return seatPose(clamp(k), k > 0.5, s0); } };
@@ -95,18 +99,18 @@ export function startGame(canvas: HTMLCanvasElement) {
     const foot = (n: 'L' | 'R') => { const f = n === 'L' ? V(0.036, DECK + 0.083, 0.12) : V(-0.032, DECK + 0.083, -0.15), inner = (sd > 0) === (n === 'R'), u = inner ? smooth(0.22, 0.5, k) : smooth(0.55, 0.85, k), c = sco.kick; let p = sco.world(f);
       if (n === 'L' && c >= 0 && k >= 1) { const z = lerp(0.2, -0.42, smooth(0.22, 0.62, c)), g = sco.world(V(0.17, 0.083, z)), w = smooth(0, 0.2, c) * (1 - smooth(0.66, 1, c)); g.y = groundSmooth(g.x, g.z) + 0.083 + smooth(0.6, 0.85, c) * 0.12; p.lerp(g, w); }
       if (start && u < 1) { const y = Math.sin(Math.PI * u) * 0.1; p = start[n].clone().lerp(p, u); p.y += y; } return { pos: p, w: 1 }; };
-    const h = smooth(0.02, 0.24, k), acc = sco.braking ? -0.05 : 0.04 * clamp(sco.v / 5), look = sco.world(V(sco.steer * 5, 1.1, 6));
-    return { pos: P.pos, yaw: P.yaw, speed: 0, ground, up: new THREE.Quaternion().slerp(sco.tilt, m), pose: { ride: Math.max(0.001, m), footL: foot('L'), footR: foot('R'), handL: { pos: sco.grip(1), w: h }, handR: { pos: sco.grip(-1), w: h }, crouch: 0.05 * m + (sco.kick >= 0 ? 0.03 : 0), pitch: 0.17 * h + acc, look: { pos: look, w: 0.8 * h } } };
+    const h = smooth(0.02, 0.24, k), acc = sco.lean, look = sco.world(V(sco.steer * 5, 1.1, 6));
+    return { pos: P.pos, yaw: P.yaw, speed: 0, ground, up: new THREE.Quaternion().slerp(sco.tilt, m), pose: { ride: Math.max(0.001, m), footL: foot('L'), footR: foot('R'), handL: { pos: sco.grip(1), w: h }, handR: { pos: sco.grip(-1), w: h }, crouch: 0.05 * m + (sco.kick >= 0 ? 0.03 * smooth(0, 0.3, sco.kick) * (1 - smooth(0.6, 1, sco.kick)) : 0), pitch: 0.17 * h + acc, look: { pos: look, w: 0.8 * h } } };
   };
   /** 넘어진 킥보드를 일으켜 세우고 이어서 탄다 */
   const lift = () => { flags.clear(); const d = sco.dn, at = (x: number, z: number) => { const s = Math.sin(sco.yaw), c = Math.cos(sco.yaw); return V(sco.pos.x + c * x + s * z, 0, sco.pos.z - s * x + c * z); }, face = () => sco.yaw - (d * Math.PI) / 2; approach(() => at(d * 1.12, 0.42), face, () => {
-    mode = 'act'; act = { t: 0, dur: 1.75, end: () => { sco.dn = 0; P.speed = 0; mount(); }, run: (t, dt) => {
-      const k = smooth(0.55, 1.45, t), g = at(d * lerp(1.12, 0.46, k), lerp(0.42, 0.3, k)); sco.fallen = 1 - k; P.speed = dt > 0 ? Math.hypot(g.x - P.pos.x, g.z - P.pos.z) / dt : 0; if (P.speed > 1.6 || t < 0.55) P.speed = 0; P.pos.set(g.x, groundSmooth(g.x, g.z), g.z); P.yaw = face(); if (t > 0.5) once('g', () => snd.latch()); if (t > 1.45) once('u', () => snd.latch());
+    mode = 'act'; act = { t: 0, dur: 1.75, end: () => { sco.dn = 0; P.speed = 0; mount(); }, run: settle((t, dt) => {
+      const k = smooth(0.55, 1.45, t), g = at(d * lerp(1.12, 0.46, k), lerp(0.42, 0.3, k)); sco.fallen = 1 - k; P.speed = damp(P.speed, t < 0.55 || dt <= 0 ? 0 : Math.min(1.4, Math.hypot(g.x - P.pos.x, g.z - P.pos.z) / dt), 10, dt); P.pos.set(g.x, groundSmooth(g.x, g.z), g.z); P.yaw = face(); if (t > 0.5) once('g', () => snd.latch()); if (t > 1.45) once('u', () => snd.latch());
       const b = smooth(0.05, 0.5, t) * (1 - smooth(0.05, 0.85, k)), near = sco.grip(d), mid = sco.grip(1).add(sco.grip(-1)).multiplyScalar(0.5), w = smooth(0.15, 0.5, t) * (1 - smooth(1.5, 1.75, t));
       return inp({ handL: { pos: d > 0 ? near : mid, w }, handR: { pos: d > 0 ? mid : near, w }, crouch: 0.4 * b, pitch: 0.95 * b, look: { pos: mid, w: w * 0.8 } });
-    } };
+    }) };
   }); };
-  const mount = () => { if (sco.dn) { lift(); return; } flags.clear(); const l = sco.g.worldToLocal(P.pos.clone()), sd = l.x >= 0 ? 1 : -1; approach(() => sco.world(V(sd * 0.42, 0, 0)), () => sco.yaw, () => { mode = 'act'; const s0 = { L: anim.bone('footL').getWorldPosition(V()), R: anim.bone('footR').getWorldPosition(V()) }; act = { t: 0, dur: 1.15, end: () => { mode = 'ride'; idleMouse = 9; }, run: t => { if (t > 0.35) once('k', () => snd.latch()); return ridePose(clamp(t / 1.15), sd, s0); } }; }); };
+  const mount = () => { if (sco.dn) { lift(); return; } flags.clear(); const l = sco.g.worldToLocal(P.pos.clone()), sd = l.x >= 0 ? 1 : -1; approach(() => sco.world(V(sd * 0.42, 0, 0)), () => sco.yaw, () => { mode = 'act'; const s0 = { L: anim.bone('footL').getWorldPosition(V()), R: anim.bone('footR').getWorldPosition(V()) }; act = { t: 0, dur: 1.15, end: () => { mode = 'ride'; idleMouse = 9; }, run: settle(t => { if (t > 0.35) once('k', () => snd.latch()); return ridePose(clamp(t / 1.15), sd, s0); }) }; }); };
   /** 달리는 중에 뛰어내리면 굴러떨어진다 */
   const tumble = () => {
     flags.clear(); const v = sco.v, room = (d: number) => { const p = sco.world(V(d, 0, 0.3)), q = { x: p.x, z: p.z }; push(q, 0.3, sco.col); return Math.hypot(q.x - p.x, q.z - p.z); }, sd = Math.abs(sco.steer) > 0.06 ? Math.sign(sco.steer) : Math.random() < 0.5 ? 1 : -1, dn = room(sd) <= room(-sd) + 0.05 ? sd : -sd, T = new Tumble(anim, sco.yaw - dn * 0.22, v, -dn, groundSmooth, p => push(p, 0.3, sco.col)); sco.drop(dn); mode = 'act'; snd.bump(1.2);
@@ -121,7 +125,7 @@ export function startGame(canvas: HTMLCanvasElement) {
   };
 
   // ── 한 걸음
-  const camPos = V(), camAt = V(), look = V(); let camInit = false, near = 0, view: Lamp = W.lamps[0], stuckGas = 0;
+  const camPos = V(), camAt = V(), look = V(); let camInit = false, tk = 0, near = 0, view: Lamp = W.lamps[0], stuckGas = 0;
   function step(dt: number) {
     time += dt; idleMouse += dt; let I: AnimInput; const mx = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0), mz = (has('KeyW', 'ArrowUp') ? 1 : 0) - (has('KeyS', 'ArrowDown') ? 1 : 0);
     let gas = 0, turn = 0; let L = W.lamps[0], dl = 1e9; for (const l of W.lamps) { const d = Math.hypot(P.pos.x - l.x, P.pos.z - l.z); if (d < dl) { dl = d; L = l; } } const dT = truck.world(STAND).sub(P.pos).setY(0).length(); near = !L.lit && mode === 'walk' && dl < 3.4 ? 1 - clamp((dl - 1.4) / 2) : 0;
@@ -129,7 +133,7 @@ export function startGame(canvas: HTMLCanvasElement) {
     const dS = Math.hypot(P.pos.x - sco.pos.x, P.pos.z - sco.pos.z); sco.pulse = mode === 'walk' && dS < 1.6 && dS < dT ? 0.5 + 0.5 * Math.sin(time * 4.2) : damp(sco.pulse, 0, 6, dt);
     if (mode === 'walk') {
       if (reveal > 0 && (mx || mz) && reveal > 2) reveal = Math.max(reveal, 6.2);
-      let want = 0; if (mx || mz) { const a = camYaw + Math.atan2(-mx, mz), d = angDiff(P.yaw, a); P.yaw += d * (1 - Math.exp(-(P.speed > 2.5 ? 8.5 : 12) * dt)); want = (has('ShiftLeft', 'ShiftRight') ? (sprint ? 6.6 : 4.5) : 1.58) * Math.max(0.25, Math.cos(clamp(d, -1.5, 1.5))); }
+      let want = 0; if (mx || mz) { const a = camYaw + Math.atan2(-mx, mz), d = angDiff(P.yaw, a); spin(a, P.speed > 2.5 ? 17 : 22, dt); want = (has('ShiftLeft', 'ShiftRight') ? (sprint ? 6.6 : 4.5) : 1.58) * Math.max(0.25, Math.cos(clamp(d, -1.5, 1.5))); }
       P.speed = want > P.speed ? Math.min(want, P.speed + (want > 2 ? 9 : 7) * dt) : Math.max(want, P.speed - 11 * dt);
       const ox = P.pos.x, oz = P.pos.z; P.pos.x += Math.sin(P.yaw) * P.speed * dt; P.pos.z += Math.cos(P.yaw) * P.speed * dt; push(P.pos, 0.27, bodyCol); const real = Math.hypot(P.pos.x - ox, P.pos.z - oz) / dt; if (real < P.speed * 0.8) P.speed = Math.max(real, P.speed - 26 * dt); P.pos.y = groundSmooth(P.pos.x, P.pos.z);
       if (use) { if (!L.lit && dl < 2) lightLamp(L); else if (dS < 1.6 && dS < dT) mount(); else if (dT < 1.9) board(); }
@@ -149,8 +153,8 @@ export function startGame(canvas: HTMLCanvasElement) {
   function cameraStep(dt: number) {
     const onTruck = mode === 'drive' || (mode === 'act' && truck.engine > 0.3), moving = P.speed > 0.5;
     if (mode === 'drive') { if (idleMouse > 1.2) camYaw = dampAng(camYaw, truck.yaw + (truck.v < -1 ? 0 : truck.steer * 0.3), 2.4 * clamp(Math.abs(truck.v) / 3 + 0.25), dt); if (idleMouse > 2) camPitch = damp(camPitch, 0.24, 1.5, dt); } else if (mode === 'ride') { if (idleMouse > 1.2) camYaw = dampAng(camYaw, sco.yaw + sco.steer * 0.3, 2.6 * clamp(Math.abs(sco.v) / 2.5), dt); } else if (moving && idleMouse > 2.2) camYaw = dampAng(camYaw, P.yaw, 0.55, dt);
-    const want = onTruck ? 6.1 : mode === 'ride' ? lerp(3.1, 3.9, smooth(1, 6, sco.v)) : lerp(3.0, 3.5, smooth(2, 3.8, P.speed)) - 0.16 * anim.q, base = onTruck ? truck.pos.clone().add(V(0, 1.35, 0)) : P.pos.clone().add(V(0, 1.22, 0)); if (!camInit) look.copy(base); look.x = damp(look.x, base.x, onTruck ? 16 : 13, dt); look.z = damp(look.z, base.z, onTruck ? 16 : 13, dt); look.y = damp(look.y, base.y, 7, dt);
-    const cp = Math.cos(camPitch), dir = V(-Math.sin(camYaw) * cp, Math.sin(camPitch), -Math.cos(camYaw) * cp), right = V(-Math.cos(camYaw), 0, Math.sin(camYaw)).multiplyScalar(onTruck ? 0 : 0.22), at = look.clone().add(right), end = at.clone().addScaledVector(dir, want), hit = Math.max(0.55, want * camHit(look, end, 0.2, truck.col)); camDist = camInit && hit > camDist ? damp(camDist, hit, 3.5, dt) : camInit ? damp(camDist, hit, 22, dt) : hit; if (camDist > hit + 0.4) camDist = hit + 0.4;
+    tk = camInit ? damp(tk, onTruck ? 1 : 0, 3.2, dt) : onTruck ? 1 : 0; const foot = mode === 'ride' ? lerp(3.1, 3.9, smooth(1, 6, sco.v)) : lerp(3.0, 3.5, smooth(2, 3.8, P.speed)) - 0.16 * anim.q, want = lerp(foot, 6.1, tk), base = P.pos.clone().add(V(0, 1.22, 0)).lerp(truck.pos.clone().add(V(0, 1.35, 0)), tk); if (!camInit) look.copy(base); look.x = damp(look.x, base.x, onTruck ? 16 : 13, dt); look.z = damp(look.z, base.z, onTruck ? 16 : 13, dt); look.y = damp(look.y, base.y, 7, dt);
+    const cp = Math.cos(camPitch), dir = V(-Math.sin(camYaw) * cp, Math.sin(camPitch), -Math.cos(camYaw) * cp), right = V(-Math.cos(camYaw), 0, Math.sin(camYaw)).multiplyScalar(0.22 * (1 - tk)), at = look.clone().add(right), end = at.clone().addScaledVector(dir, want), hit = Math.max(0.55, want * camHit(look, end, 0.2, truck.col)); camDist = camInit && hit > camDist ? damp(camDist, hit, 3.5, dt) : camInit ? damp(camDist, hit, 22, dt) : hit; if (camDist > hit + 0.4) camDist = hit + 0.4;
     camPos.copy(at).addScaledVector(dir, camDist); camAt.copy(at); let fov = onTruck ? 54 + clamp(Math.abs(truck.v)) * 2 : mode === 'ride' ? 50 + 5 * smooth(2, 7, sco.v) : 50 + 1.5 * anim.q;
     // 등불을 켠 뒤 잠시 마을을 내려다본다
     if (reveal > 0) { reveal += dt; const e = ease(clamp((reveal - 1.1) / 1.9)) * (1 - ease(clamp((reveal - 8.4) / 1.8))); const rp = view.from.clone().add(V(-0.1 * reveal, 0, 0)), ra = view.at.clone(); camPos.lerp(rp, e); camAt.lerp(ra, e); fov = lerp(fov, 52, e); if (reveal > 10.4) reveal = 0; }

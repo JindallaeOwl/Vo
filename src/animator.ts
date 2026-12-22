@@ -27,7 +27,7 @@ export interface Pose { // 상호작용, 운전용 덮어쓰기
 }
 export interface AnimInput { pos: THREE.Vector3; yaw: number; speed: number; ground: (x: number, z: number) => number; up?: THREE.Quaternion; pose?: Pose; idleGestures?: boolean }
 
-interface Foot { s: number; n: 'L' | 'R'; base: THREE.Vector3; yaw: number; pitch: number; off: THREE.Vector3; stance: boolean; contact: number; from: THREE.Vector3; fromYaw: number; step: number; liftY: number; airY: number; toe: number }
+interface Foot { s: number; n: 'L' | 'R'; base: THREE.Vector3; yaw: number; pitch: number; off: THREE.Vector3; stance: boolean; contact: number; from: THREE.Vector3; fromYaw: number; step: number; liftY: number; airY: number; toe: number; /** 공중에 뜬 지 얼마나 됐나 0~1 */ air: number }
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 const v = () => new THREE.Vector3(), q = () => new THREE.Quaternion();
@@ -44,6 +44,23 @@ function ik2(a: THREE.Bone, b: THREE.Bone, l1: number, l2: number, target: THREE
   const wa = qw(d1), wb = qw(d2), pq = a.parent!.getWorldQuaternion(q()).invert(), la = pq.multiply(wa), lb = wa.clone().invert().multiply(wb);
   if (weight >= 0.999) { a.quaternion.copy(la); b.quaternion.copy(lb); } else { a.quaternion.slerp(la, weight); b.quaternion.slerp(lb, weight); }
   a.updateWorldMatrix(false, true);
+}
+
+/** 자세가 한 프레임에 튀면 그 차이를 떠안고, 하던 속도에서 이어서 부드럽게 풀어 준다 */
+class Ease {
+  private out = q(); private prev = q(); private last = v(); private x = v(); private vx = v(); private init = false;
+  constructor(private b: THREE.Bone, private limit: number) {}
+  private static vec(a: THREE.Quaternion, o: THREE.Vector3) { if (a.w < 0) a.set(-a.x, -a.y, -a.z, -a.w); const s = Math.hypot(a.x, a.y, a.z); return s < 1e-6 ? o.set(0, 0, 0) : o.set(a.x, a.y, a.z).multiplyScalar((2 * Math.atan2(s, a.w)) / s); }
+  private static quat(x: THREE.Vector3, o: THREE.Quaternion) { const l = x.length(); return l < 1e-6 ? o.identity() : o.setFromAxisAngle(t1.copy(x).divideScalar(l), l); }
+  step(dt: number) {
+    const b = this.b, want = b.quaternion.clone(), w = 15; if (!this.init) { this.out.copy(want); this.prev.copy(want); this.init = true; return; }
+    const wv = Ease.vec(this.prev.invert().multiply(want), v()).divideScalar(dt); this.prev.copy(want);
+    const a = this.vx.clone().multiplyScalar(-2 * w).addScaledVector(this.x, -w * w); this.vx.addScaledVector(a, dt); this.x.addScaledVector(this.vx, dt);
+    const d = Ease.vec(this.out.clone().invert().multiply(want.clone().multiply(Ease.quat(this.x, q()))), v()).divideScalar(dt), dv = d.clone().sub(this.last), max = this.limit * 60 * 60 * dt;
+    if (dv.length() > max) { d.copy(this.last).add(dv.setLength(max)); this.out.multiply(Ease.quat(t2.copy(d).multiplyScalar(dt), q())).normalize(); Ease.vec(want.clone().invert().multiply(this.out), this.x); this.vx.copy(d).sub(wv).clampLength(0, 12); }
+    else this.out.copy(want).multiply(Ease.quat(this.x, q())).normalize();
+    this.last.copy(d); b.quaternion.copy(this.out);
+  }
 }
 
 /** 끝점 하나를 스프링으로 끌고 다니는 부속(가방, 후드, 머리카락, 키링) */
@@ -91,12 +108,14 @@ export class Animator {
   private lean = new Spring(0, 1.7, 0.45); private follow = new Spring(0, 2.1, 0.4); private roll = new Spring(0, 1.8, 0.7); private pelvis = new Spring(0, 9, 1); private rootY = 0;
   private lastSpeed = 0; private lastYaw = 0; private headYaw = 0; private headPitch = 0; private first = true;
   private idleT = 0; private gest: Gesture | null = null; private gestT = 0; private gestN = 0; private breathT = 1; private puffed = false;
+  private ease: Ease[] = [];
   private dang: (Dangle | Loose)[]; private b: Bones;
   constructor(public girl: Girl) {
     this.b = girl.bones;
-    const f = (s: number, n: 'L' | 'R'): Foot => ({ s, n, base: v(), yaw: 0, pitch: 0, off: v(), stance: true, contact: 1, from: v(), fromYaw: 0, step: -1, liftY: 0, airY: 0, toe: 0 });
+    const f = (s: number, n: 'L' | 'R'): Foot => ({ s, n, base: v(), yaw: 0, pitch: 0, off: v(), stance: true, contact: 1, from: v(), fromYaw: 0, step: -1, liftY: 0, airY: 0, toe: 0, air: 0 });
     this.feet = [f(1, 'L'), f(-1, 'R')];
     const B = this.b, V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    this.ease = (['spine', 'chest', 'neck', 'head', 'clavL', 'armL', 'foreL', 'handL', 'clavR', 'armR', 'foreR', 'handR'] as const).map(n => new Ease(B[n], 0.075));
     this.dang = [new Loose(B.bag, 3.4, 0.4, V(0.3, 0.5, 0.3), V(-0.006, -0.02, -0.014), V(0.006, 0.026, 0)), new Dangle(B.bag, V(0, -0.3, -0.08), 3.6, 0.36, 0.22, 0, 1), new Dangle(B.hood, V(0, -0.05, -0.1), 4.5, 0.35, 0.3, 0), new Dangle(B.hair, V(0, -0.16, -0.04), 3.4, 0.35, 0.34, 0),
       new Dangle(B.key, V(0, -0.08, -0.012), 2.5, 0.13, 0.75, 0.02, 1), new Dangle(B.zipA, V(0, -0.05, -0.004), 3.6, 0.12, 0.8, 0.01, 1), new Dangle(B.zipB, V(0, -0.05, -0.004), 3.9, 0.12, 0.8, 0.01, 1)];
     for (const [n, s] of [['L', 1], ['R', -1]] as const) {
@@ -132,25 +151,27 @@ export class Animator {
         const p = frac(this.phase + (f.s > 0 ? 0 : 0.5)), st = p < D, s = st ? p / D : (p - D) / (1 - D), back = front - D * stride;
         const z = st ? front - s * D * stride : lerp(back, front, swingZ(s, -((1 - D) / D) * lerp(1, 0.62, r)));
         const ideal = this.loc(i, f.s * mix('feetX'), z, t1);
-        if (!was) { f.off.copy(f.base).sub(ideal); f.stance = false; f.liftY = f.base.y; f.step = -1; if (st) f.stance = true; }
+        if (!was) { f.off.copy(f.base).sub(ideal); f.stance = false; f.liftY = f.base.y; f.airY = NaN; f.step = -1; if (st) f.stance = true; }
         else if (st && !f.stance) { f.stance = true; f.liftY = i.ground(f.base.x, f.base.z); f.base.y = f.liftY; this.onStep?.({ pos: f.base.clone(), yaw: f.yaw, run: r, side: f.s }); }
-        else if (!st && f.stance) { f.stance = false; f.liftY = f.base.y; }
+        else if (!st && f.stance) { f.stance = false; f.liftY = f.base.y; f.off.copy(f.base).sub(ideal); f.airY = NaN; } // 딛는 비율이 바뀌어 중간부터 뜨더라도 있던 자리에서 이어진다
+        f.air = st ? 0 : s;
         const pitch = st ? lerp(K.walk.pitchSt(s), KR('pitchSt', s), r) : lerp(K.walk.pitchSw(s), KR('pitchSw', s), r);
         f.pitch = damp(f.pitch, pitch * smooth(0, 0.6, g), 40, dt);
         if (st) { // 디딘 발은 세상에 고정
           f.off.x = f.base.x - ideal.x; f.off.z = f.base.z - ideal.z; const l = Math.hypot(f.off.x, f.off.z), lim = 0.16; if (l > lim) { const k = lerp(1, lim / l, 1 - Math.exp(-14 * dt)); f.off.x *= k; f.off.z *= k; f.base.x = ideal.x + f.off.x; f.base.z = ideal.z + f.off.z; }
-          f.base.y = damp(f.base.y, i.ground(f.base.x, f.base.z), 30, dt); f.contact = 1;
+          f.base.y = damp(f.base.y, i.ground(f.base.x, f.base.z), 30, dt); f.contact = 1; { const e = angDiff(i.yaw, f.yaw), m = 0.7; if (Math.abs(e) > m) f.yaw -= (e - Math.sign(e) * m) * (1 - Math.exp(-13 * dt)); } // 몸이 많이 돌면 디딘 발도 비벼 돈다
         } else {
-          const k = Math.exp(-dt * lerp(9, 16, r) * (0.4 + 1.6 * s)) * (s > 0.93 ? 0.7 : 1); f.off.multiplyScalar(k); f.base.x = ideal.x + f.off.x; f.base.z = ideal.z + f.off.z;
+          const k = Math.exp(-dt * (lerp(9, 16, r) * (0.4 + 1.6 * s) + 16 * smooth(0.65, 1, s))); f.off.multiplyScalar(k); f.base.x = ideal.x + f.off.x; f.base.z = ideal.z + f.off.z;
           const land = this.loc(i, f.s * mix('feetX'), front + (1 - s) * (1 - D) * stride, t2), gy = i.ground(land.x, land.z), climb = Math.abs(gy - f.liftY);
           const lift = lerp(K.walk.y(s), KR('y', s), r) * smooth(0.1, 0.7, g) + Math.sin(Math.PI * s) * climb * 0.45, want = lerp(f.liftY, gy, smooth(0.05, 0.75, s)) + lift;
           // 뛸 때는 디딜 곳이 아니라 지금 지나는 땅을 따라간다(오르막에서 무릎이 치솟지 않게). 앞뒤 한 뼘을 평균 내서 계단도 비탈처럼 넘는다
           const here = i.ground(f.base.x, f.base.z); let near = 0; for (let j = -2; j <= 2; j++) { const o = 0.05 + j * 0.06; near += i.ground(f.base.x + Math.sin(i.yaw) * o, f.base.z + Math.cos(i.yaw) * o) / 5; }
           const follow = lerp(f.liftY, near, smooth(0, 0.25, s)) + KR('y', s) * smooth(0.1, 0.7, g);
-          f.base.y = Math.max(lerp(want, follow, r), here + 0.004); f.contact = 0; f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.07) * (1 - Math.exp(-16 * dt));
+          const y = Math.max(lerp(want, follow, r), here + 0.004); if (Number.isNaN(f.airY)) f.airY = f.base.y - y; f.airY *= Math.exp(-13 * dt); f.base.y = Math.max(y + f.airY, here + 0.004); f.contact = 0; f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.07) * (1 - Math.exp(-16 * dt));
         }
-      } else if (ride) { f.pitch = damp(f.pitch, 0, 12, dt); f.toe = damp(f.toe, 0, 12, dt); f.step = -1; }
-      else if (sit < 0.01) {
+      } else if (ride) { f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.14) * (1 - Math.exp(-12 * dt)); f.pitch = damp(f.pitch, 0, 12, dt); f.toe = damp(f.toe, 0, 12, dt); f.step = -1; }
+      else if (sit > 0) f.yaw += angDiff(f.yaw, i.yaw + f.s * 0.14) * (1 - Math.exp(-12 * dt));
+      if (!this.moving && !ride && sit < 0.01) {
         // ── 멈춤: 어긋난 발을 한 발씩 옮겨 딛는다
         const goal = this.rest(f, i), o = this.feet[f.s > 0 ? 1 : 0], gyaw = i.yaw + f.s * 0.14;
         if (was) { f.step = f.stance ? -1 : 0; f.from.copy(f.base); f.fromYaw = f.yaw; f.airY = f.base.y - i.ground(f.base.x, f.base.z); }
@@ -191,7 +212,7 @@ export class Animator {
     });
     if (sit < 0.5 && !pose.tumble) {
       let need = 0; const L = (DIM.thigh + DIM.shin) * 0.992;
-      this.feet.forEach((f, k) => { const h = b[`thigh${f.n}`].getWorldPosition(t1), dx = Math.hypot(ank[k].x - h.x, ank[k].z - h.z), max = ank[k].y + Math.sqrt(Math.max(0.05, L * L - dx * dx)); need = Math.min(need, (max - h.y) * (f.contact ? 1 : 1 - r * g)); }); // 뛸 때 공중의 발은 골반을 끌어내리지 않는다
+      this.feet.forEach((f, k) => { const h = b[`thigh${f.n}`].getWorldPosition(t1), dx = Math.hypot(ank[k].x - h.x, ank[k].z - h.z), max = ank[k].y + Math.sqrt(Math.max(0.05, L * L - dx * dx)); need = Math.min(need, (max - h.y) * (f.contact ? 1 : 1 - r * g * smooth(0, 0.32, f.air))); }); // 뛸 때 공중의 발은 골반을 끌어내리지 않는다
       const drop = Math.max(this.pelvis.step(clamp(need, lerp(-0.3, -0.12, r * g), 0), dt), -0.32) * (1 - sit * 2); b.hips.position.y += Math.min(0, drop); root.updateMatrixWorld(true);
     }
     // ── 다리
@@ -242,6 +263,7 @@ export class Animator {
         const shd = b[`arm${S}`].getWorldPosition(v()), d = h.pos.clone().sub(shd).normalize(); ik2(b[`arm${S}`], b[`fore${S}`], DIM.arm, DIM.fore, h.pos.clone().addScaledVector(d, -0.075), pole, -1, h.w); b[`hand${S}`].quaternion.slerp(q1.identity(), h.w);
       }
     }
+    for (const e of this.ease) e.step(dt); root.updateMatrixWorld(true);
     for (const d of this.dang) d.step(dt);
 
     // ── 입김
