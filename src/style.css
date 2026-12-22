@@ -1,0 +1,12 @@
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0b1120;overflow:hidden;color:#f3e6cf;font:16px/1.5 "Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated;outline:none}
+#menu{position:fixed;inset:0;display:none;align-items:center;background:rgba(9,14,28,.55)}
+#menu.on{display:flex}
+#menu form{margin-left:9vw;display:grid;gap:22px;width:min(300px,80vw)}
+#menu button{all:unset;cursor:pointer;font-size:24px;color:#ffc46b;padding:8px 0}
+#menu button:focus-visible,#menu input:focus-visible,.studio :focus-visible{outline:2px solid #ffc46b;outline-offset:4px}
+#menu label{display:grid;gap:8px;font-size:17px}
+input[type=range]{accent-color:#ffb14f;width:100%;height:24px}
+.studio{position:fixed;right:0;top:0;bottom:0;width:290px;overflow:auto;padding:14px;background:rgba(12,17,32,.78);font-size:14px}
+.studio .row{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}.studio button{font:inherit;color:inherit;background:#33405e;border:0;border-radius:3px;padding:8px 10px;cursor:pointer}
+.studio p{margin:10px 0 4px}.studio label{display:grid;grid-template-columns:82px 1fr 44px;gap:8px;align-items:center}.studio input{min-width:0}
