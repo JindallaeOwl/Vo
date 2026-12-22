@@ -135,7 +135,7 @@ export function startGame(canvas: HTMLCanvasElement) {
     const dS = Math.hypot(P.pos.x - sco.pos.x, P.pos.z - sco.pos.z); sco.pulse = mode === 'walk' && dS < 1.6 && dS < dT ? 0.5 + 0.5 * Math.sin(time * 4.2) : damp(sco.pulse, 0, 6, dt);
     if (mode === 'walk') {
       if (reveal > 0 && (mx || mz) && reveal > 2) reveal = Math.max(reveal, 6.2);
-      let want = 0; if (mx || mz) { const a = camYaw + Math.atan2(-mx, mz), d = angDiff(P.yaw, a); spin(a, P.speed > 2.5 ? 17 : 22, dt); want = (has('ShiftLeft', 'ShiftRight') ? (sprint ? 6.6 : 4.5) : 1.58) * Math.max(0.25, Math.cos(clamp(d, -1.5, 1.5))); }
+      let want = 0; if (mx || mz) { const a = camYaw + Math.atan2(-mx, mz), d = angDiff(P.yaw, a); spin(a, P.speed > 2.5 ? 17 : 22, dt); want = (has('ShiftLeft', 'ShiftRight') ? (sprint ? 6.6 : 4.5) : 1.75) * Math.max(0.25, Math.cos(clamp(d, -1.5, 1.5))); }
       P.speed = want > P.speed ? Math.min(want, P.speed + (want > 2 ? 9 : 7) * dt) : Math.max(want, P.speed - (coast > 0 ? 3.6 : 11) * dt); coast = Math.max(0, coast - dt);
       const ox = P.pos.x, oz = P.pos.z; P.pos.x += Math.sin(P.yaw) * P.speed * dt; P.pos.z += Math.cos(P.yaw) * P.speed * dt; push(P.pos, 0.27, bodyCol); const real = Math.hypot(P.pos.x - ox, P.pos.z - oz) / dt; if (real < P.speed * 0.8) P.speed = Math.max(real, P.speed - 26 * dt); P.pos.y = groundSmooth(P.pos.x, P.pos.z);
       if (use) { if (!L.lit && dl < 2) lightLamp(L); else if (dS < 1.6 && dS < dT) mount(); else if (dT < 1.9) board(); }

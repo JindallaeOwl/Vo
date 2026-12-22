@@ -8,14 +8,14 @@ import { Spring, TAU, angDiff, clamp, curve, damp, ease, frac, lerp, smooth } fr
 export interface GaitParams { stride: number; duty: number; front: number; bob: number; drop: number; sway: number; hipYaw: number; hipRoll: number; lean: number; arm: number; elbow: number; twist: number; feetX: number }
 /** 테스트 화면(#studio)의 슬라이더가 바꾸는 값 */
 export const TUNE: { walk: GaitParams; run: GaitParams; sprint: GaitParams } = {
-  walk: { stride: 1.22, duty: 0.6, front: 0.42, bob: 0.011, drop: 0.016, sway: 0.02, hipYaw: 0.12, hipRoll: 0.06, lean: 0.05, arm: 0.4, elbow: 0.32, twist: 0.13, feetX: 0.076 },
-  run: { stride: 2.4, duty: 0.31, front: 0.38, bob: 0.027, drop: 0.052, sway: 0.01, hipYaw: 0.2, hipRoll: 0.07, lean: 0.2, arm: 0.6, elbow: 1.5, twist: 0.26, feetX: 0.066 },
-  sprint: { stride: 2.95, duty: 0.255, front: 0.38, bob: 0.03, drop: 0.058, sway: 0.006, hipYaw: 0.25, hipRoll: 0.06, lean: 0.34, arm: 0.86, elbow: 1.62, twist: 0.3, feetX: 0.05 },
+  walk: { stride: 1.37, duty: 0.53, front: 0.42, bob: 0.021, drop: 0.04, sway: 0.02, hipYaw: 0.11, hipRoll: 0.035, lean: 0.05, arm: 0.37, elbow: 0.41, twist: 0.2, feetX: 0.076 },
+  run: { stride: 2.6, duty: 0.25, front: 0.35, bob: 0.042, drop: 0.045, sway: 0.016, hipYaw: 0.12, hipRoll: 0.07, lean: 0.2, arm: 0.78, elbow: 1.7, twist: 0.21, feetX: 0.066 },
+  sprint: { stride: 3.35, duty: 0.205, front: 0.35, bob: 0.042, drop: 0.052, sway: 0.014, hipYaw: 0.12, hipRoll: 0.07, lean: 0.36, arm: 1.05, elbow: 1.62, twist: 0.2, feetX: 0.05 },
 };
 const K = {
-  walk: { pitchSt: curve([0, 0.38], [0.14, 0], [0.46, 0], [0.76, -0.38], [1, -0.95]), pitchSw: curve([0, -0.95], [0.12, -0.93], [0.36, -0.5], [0.65, 0.12], [1, 0.38]), y: curve([0, 0], [0.06, 0.004], [0.32, 0.058], [0.62, 0.034], [0.84, 0.034], [0.96, 0.004], [1, 0]) },
-  run: { pitchSt: curve([0, 0.1], [0.12, 0], [0.36, 0], [0.7, -0.5], [1, -1.15]), pitchSw: curve([0, -1.15], [0.12, -1.3], [0.27, -1.42], [0.42, -1.05], [0.58, -0.36], [0.72, 0.08], [0.86, 0.24], [1, 0.12]), y: curve([0, 0], [0.06, 0.02], [0.28, 0.17], [0.48, 0.08], [0.68, 0.032], [0.88, 0.02], [0.97, 0.005], [1, 0]) },
-  sprint: { pitchSt: curve([0, 0.04], [0.1, 0], [0.32, -0.04], [0.68, -0.6], [1, -1.25]), pitchSw: curve([0, -1.25], [0.12, -1.45], [0.28, -1.65], [0.42, -1.25], [0.58, -0.42], [0.72, 0.06], [0.86, 0.22], [1, 0.05]), y: curve([0, 0], [0.06, 0.03], [0.28, 0.25], [0.48, 0.17], [0.68, 0.09], [0.86, 0.04], [0.97, 0.006], [1, 0]) },
+  walk: { pitchSt: curve([0, 0.26], [0.12, 0], [0.48, 0], [0.67, -0.33], [0.85, -0.66], [1, -0.78]), pitchSw: curve([0, -0.78], [0.12, -0.72], [0.28, -0.34], [0.42, 0.02], [0.58, 0.22], [1, 0.26]), y: curve([0, 0], [0.08, 0.03], [0.22, 0.115], [0.36, 0.09], [0.56, 0.038], [0.84, 0.026], [0.96, 0.004], [1, 0]) },
+  run: { pitchSt: curve([0, 0.1], [0.18, 0], [0.38, -0.08], [0.65, -0.5], [1, -1.2]), pitchSw: curve([0, -1.2], [0.1, -1.44], [0.22, -1.5], [0.36, -1.08], [0.5, -0.36], [0.64, 0.18], [0.78, 0.26], [1, 0.1]), y: curve([0, 0], [0.06, 0.045], [0.22, 0.27], [0.36, 0.2], [0.52, 0.085], [0.7, 0.06], [0.87, 0.035], [0.97, 0.005], [1, 0]) },
+  sprint: { pitchSt: curve([0, 0.08], [0.14, 0], [0.32, -0.08], [0.65, -0.6], [1, -1.28]), pitchSw: curve([0, -1.28], [0.12, -1.5], [0.24, -1.52], [0.38, -1.05], [0.52, -0.36], [0.66, 0.18], [0.8, 0.26], [1, 0.08]), y: curve([0, 0], [0.06, 0.05], [0.22, 0.3], [0.36, 0.23], [0.52, 0.11], [0.7, 0.07], [0.86, 0.04], [0.97, 0.006], [1, 0]) },
 };
 
 /** 공중에서 발이 나가는 길. 양 끝의 속도(m)를 땅에 붙은 발과 맞춰서 떼고 디딜 때 튀지 않는다 */
@@ -108,7 +108,7 @@ export class Animator {
   onStep?: (f: { pos: THREE.Vector3; yaw: number; run: number; side: number }) => void;
   onBreath?: (pos: THREE.Vector3, dir: THREE.Vector3, strength: number) => void;
   private lean = new Spring(0, 1.7, 0.45); private follow = new Spring(0, 2.1, 0.4); private roll = new Spring(0, 1.8, 0.7); private pelvis = new Spring(0, 9, 1); private rootY = 0;
-  private lastSpeed = 0; private lastYaw = 0; private headYaw = 0; private headPitch = 0; private first = true;
+  private lastSpeed = 0; private steep = 0; private lastYaw = 0; private headYaw = 0; private headPitch = 0; private first = true;
   private idleT = 0; private gest: Gesture | null = null; private gestT = 0; private gestN = 0; private breathT = 1; private puffed = false;
   private ease: Ease[] = [];
   private dang: (Dangle | Loose)[]; private b: Bones;
@@ -143,7 +143,10 @@ export class Animator {
     // ── 걸음 주기: 실제 이동 거리로만 진행
     const was = this.moving; this.moving = sp > (was ? 0.12 : 0.2) && sit < 0.01 && !ride;
     this.g = damp(this.g, this.moving ? smooth(0.05, 0.9, sp) : 0, this.moving ? 11 : 9, dt); this.r = damp(this.r, smooth(1.9, 3.1, sp), 9, dt); this.q = damp(this.q, smooth(4.9, 6.2, sp), 8, dt);
-    const g = this.g, r = this.r, Q = this.q, A = TUNE.walk, B = { ...TUNE.run }; for (const k in B) { const n = k as keyof GaitParams; B[n] = lerp(TUNE.run[n], TUNE.sprint[n], Q); }
+    const g = this.g, r = this.r, Q = this.q, A = { ...TUNE.walk }, B = { ...TUNE.run }; for (const k in B) { const n = k as keyof GaitParams; B[n] = lerp(TUNE.run[n], TUNE.sprint[n], Q); }
+    // 계단과 비탈에서는 보폭을 줄이고 발을 더 오래 딛는다
+    const ga = this.loc(i, 0, 0.45, t1), gh = i.ground(ga.x, ga.z), gb = this.loc(i, 0, -0.3, t1); this.steep = damp(this.steep, smooth(0.08, 0.3, Math.abs(gh - i.ground(gb.x, gb.z)) / 0.75), 7, dt);
+    A.stride = lerp(A.stride, 1.22, this.steep); A.duty = lerp(A.duty, 0.6, this.steep); A.bob = lerp(A.bob, 0.011, this.steep); A.drop = lerp(A.drop, 0.02, this.steep);
     const KR = (k: 'pitchSt' | 'pitchSw' | 'y', s: number) => lerp(K.run[k](s), K.sprint[k](s), Q), mix = (k: keyof GaitParams) => lerp(A[k], B[k], r);
     const stride = lerp(A.stride * (0.62 + 0.38 * clamp(sp / 1.4, 0, 1.4)), B.stride * (0.6 + 0.4 * clamp(sp / 3.6, 0, 1.3)), r), D = mix('duty'), front = D * stride * mix('front');
     if (this.moving && !was) { // 뒤에 있는 발부터 내딛는다
@@ -155,7 +158,7 @@ export class Animator {
       if (this.moving) {
         const p = frac(this.phase + (f.s > 0 ? 0 : 0.5)), st = p < (!was || f.stance ? D : f.D); if (st) f.D = D; else if (!was || f.stance) f.D = Math.min(p, was ? f.D : D);
         const fd = f.D, s = st ? p / D : (p - fd) / (1 - fd), back = front - fd * stride;
-        const z = st ? front - s * D * stride : lerp(back, front, swingZ(s, -((1 - fd) / fd) * lerp(1, 0.62, r)));
+        const z = st ? front - s * D * stride : lerp(back, front, swingZ(s + lerp(0.3, 0.14, r) * s * (1 - s), -((1 - fd) / fd) * lerp(0.6, 0.5, r)));
         const ideal = this.loc(i, f.s * mix('feetX'), z, t1);
         if (!was) { f.off.copy(f.base).sub(ideal); f.stance = false; f.liftY = f.base.y; f.airY = NaN; f.step = -1; if (st) f.stance = true; }
         else if (st && !f.stance) { f.stance = true; f.liftY = i.ground(f.base.x, f.base.z); this.onStep?.({ pos: f.base.clone().setY(f.liftY), yaw: f.yaw, run: r, side: f.s }); }
@@ -204,7 +207,7 @@ export class Animator {
 
     // ── 골반
     const ph = this.phase * TAU, c1 = (lag: number) => Math.cos(ph - lag * TAU), c2 = (lag: number) => Math.cos(2 * (ph - lag * TAU));
-    const bob = g * lerp(-A.bob * c2(0.05), -B.bob * c2(0.155), r), shift = idle * Math.sin(T * 0.55), breathe = Math.sin(T * lerp(1.7, 5, r * g));
+    const bob = g * lerp(-A.bob * c2(0.05), -B.bob * c2(0.1), r), shift = idle * Math.sin(T * 0.55), breathe = Math.sin(T * lerp(1.7, 5, r * g));
     const lean = this.lean.step(clamp(acc * 0.013, -0.13, 0.16), dt), follow = this.follow.step(clamp(-acc * 0.016, -0.14, 0.2), dt), roll = this.roll.step(clamp(-yr * sp * 0.026, -0.24, 0.24), dt);
     this.rootY = sit > 0 || ride > 0 ? i.pos.y : damp(this.rootY, i.pos.y, 13, dt); if (Math.abs(this.rootY - i.pos.y) > 0.6) this.rootY = i.pos.y;
     const root = this.girl.root; root.position.set(i.pos.x, this.rootY, i.pos.z); root.quaternion.setFromAxisAngle(Y, i.yaw); if (i.up) root.quaternion.premultiply(i.up);
@@ -236,7 +239,7 @@ export class Animator {
     });
 
     // ── 상체: 골반 → 척추 → 가슴 → 머리 순으로 시차
-    const tw = g * mix('twist'), sy = 0.45 * (tw + g * mix('hipYaw')) * c1(0.03), cy = 0.6 * (tw + g * mix('hipYaw')) * c1(0.06);
+    const tw = g * mix('twist'), sy = 0.45 * (tw + g * mix('hipYaw')) * c1(lerp(0.03, -0.02, r)), cy = 0.6 * (tw + g * mix('hipYaw')) * c1(lerp(0.06, -0.02, r));
     const br = breathe * lerp(0.012, 0.02, r * g), lookS = lookA * (Math.sin(clamp((this.gestT - 0.5) / 3.6) * TAU) * 0.95);
     b.spine.quaternion.setFromEuler(eul.set(leanP * 0.3 + follow * 0.35 - 0.02 + sit * 0.06 + g * 0.018 * c2(0.1) + blow * 0.06, sy + lookS * 0.12, -g * mix('hipRoll') * 0.6 * c1(0.25) + roll * 0.3 - shift * 0.03, 'YXZ'));
     b.chest.quaternion.setFromEuler(eul.set(leanP * 0.2 + follow * 0.65 + 0.04 - br + g * 0.02 * c2(0.16) + blow * 0.08 + (pose.pitch ?? 0), cy + lookS * 0.22, -g * mix('hipRoll') * 0.55 * c1(0.28) + roll * 0.25 - shift * 0.012, 'YXZ'));
@@ -253,11 +256,11 @@ export class Animator {
 
     // ── 팔: 어깨 → 팔꿈치 → 손목 순으로 늦게 따라온다
     for (const [S, s] of [['L', 1], ['R', -1]] as const) {
-      const sw = s * c1(0.04), lagE = -s * c1(0.12), lagH = -s * c1(0.19), am = g * mix('arm');
+      const sw = s * c1(lerp(0.05, -0.14, r)), lagE = -s * c1(lerp(0.1, -0.1, r)), lagH = -s * c1(lerp(0.19, 0, r)), am = g * mix('arm');
       b[`clav${S}`].quaternion.setFromEuler(eul.set(0, -am * 0.16 * -sw * s * -1, s * (0.03 * breathe * idle + 0.05 * r * g), 'YXZ'));
-      const pitch = am * sw + lerp(0.03, 0.22, r) * g - follow * 0.7 - lean * 0.4 - 0.05 * idle + 0.012 * breathe * idle, ab = lerp(0.24, 0.3, r * g) + Math.abs(roll) * 0.25 + 0.012 * breathe;
-      b[`arm${S}`].quaternion.setFromEuler(eul.set(pitch, -s * r * g * 0.14, s * ab, 'XYZ'));
-      const fl = lerp(0.24, lerp(A.elbow + 0.2 * lagE, B.elbow + 0.24 * lagE, r), g) + follow * 0.4;
+      const pitch = am * sw + lerp(0.03, 0.1, r) * g - follow * 0.7 - lean * 0.4 - 0.05 * idle + 0.012 * breathe * idle, ab = lerp(0.24, 0.3, r * g) + Math.abs(roll) * 0.25 + 0.012 * breathe;
+      b[`arm${S}`].quaternion.setFromEuler(eul.set(pitch, -s * r * g * 0.3, s * ab, 'XYZ'));
+      const fl = lerp(0.24, lerp(A.elbow + 0.1 * lagE, B.elbow + 0.18 * lagE, r), g) + follow * 0.4;
       b[`fore${S}`].quaternion.setFromEuler(eul.set(-fl, -s * lerp(0.1, 0.3, r * g), 0, 'YXZ'));
       b[`hand${S}`].quaternion.setFromEuler(eul.set(-0.12 - g * lerp(0.14, 0.1, r) * lagH, 0, -s * 0.06, 'XYZ'));
       b[`clav${S}`].updateWorldMatrix(false, true);
